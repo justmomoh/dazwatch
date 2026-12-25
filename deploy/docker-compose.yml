@@ -1,0 +1,10 @@
+# Dazwatch lab services. Phase 1: Mailpit only. Phase 2 adds Keycloak, phase 3 Splunk.
+name: dazwatch
+services:
+  mailpit:
+    # A local test mail server: it accepts all mail and delivers none.
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"     # SMTP: only the tools on this VM can send
+      - "8025:8025"               # Web inbox: open http://<vm-address>:8025 from your desktop to read what the agent "sent"
