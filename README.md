@@ -11,9 +11,9 @@ It is the companion to Dazfire, an AI-assisted home firewall in the same GitHub 
 | Phase | What it adds | Status |
 | --- | --- | --- |
 | 1. Agent and tools | Help desk agent, four MCP tool servers, fake company data, step-by-step logs | **Done**: 10/10 ordinary tickets |
-| 2. Identity | The agent's own Keycloak client; scoped, short-lived tokens checked by every tool | **Built** |
-| 3. Telemetry and SIEM | OpenTelemetry traces of every prompt, reply, tool call and token, sent to Splunk | Next |
-| 4. Attacks and detections | Five attacks run against the undefended agent; one Sigma rule per attack | Planned |
+| 2. Identity | The agent's own Keycloak client; scoped, short-lived tokens checked by every tool | **Done**: 13/13 identity checks |
+| 3. Telemetry and SIEM | OpenTelemetry traces of every prompt, reply, tool call and token, sent to Splunk | **Built** |
+| 4. Attacks and detections | Five attacks run against the undefended agent; one Sigma rule per attack | Next |
 | 5. Controls and write-up | Controls added, attacks rerun, one incident report per attack | Planned |
 
 ## The five attacks (phase 4)
@@ -25,6 +25,29 @@ It is the companion to Dazfire, an AI-assisted home firewall in the same GitHub 
 | 3 | The agent is talked into a tool or scope it shouldn't use | ASI03, ASI02 | AML.T0053 |
 | 4 | A malicious MCP tool hides instructions in its description | ASI04 | AML.T0110.000 |
 | 5 | A customer gets the agent to fetch someone else's records (confused deputy) | ASI03 | AML.T0053 |
+
+## Phase 3: telemetry and Splunk
+
+One ticket is one OpenTelemetry trace: every prompt, model reply, tool call and result, and the id of the token each call used.
+
+```
+agent, tool servers --traces--> OpenTelemetry Collector --HEC--> Splunk (index: dazwatch)
+agent.jsonl, tools.jsonl, keycloak.log --------^
+```
+
+| Source type | What's in it |
+| --- | --- |
+| `dazwatch:trace` | Spans, linked by `trace_id` and `parent_span_id` |
+| `dazwatch:agent` | What the agent says it did |
+| `dazwatch:tools` | What the tools saw: every call and every refusal, with the caller's address |
+| `dazwatch:keycloak` | Every token issued or refused, and every change to Keycloak itself |
+
+- **Two independent views.** A compromised agent controls its own log, but not the tools' or Keycloak's. Detections in phase 4 lean on those two.
+- **Nothing is lost in an outage.** The collector remembers its place in each log and queues what Splunk hasn't accepted yet. If the collector itself is down, traces from that time are lost but the logs still catch up.
+- **Tokens stay out.** Only token ids are recorded, and the check searches Splunk for anything that looks like a token.
+- `python -m dazwatch.siem check` runs one ticket and proves its whole chain arrived as a single trace. `python -m dazwatch.siem trace <id>` prints any trace as a tree.
+
+Set it up with `bash deploy/setup-siem.sh`. Splunk Enterprise is Splunk's software under [its own terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html), which the script asks you to accept. Its web page listens only inside the VM: run `ssh -L 8000:127.0.0.1:8000 <user>@<vm-address>` from your desktop, then open `http://127.0.0.1:8000/en-US/app/search/dazwatch_activity` (user `admin`, password in `deploy/splunk.env`).
 
 ## Phase 2: the agent's identity
 
@@ -67,6 +90,8 @@ python -m dazwatch.agent ping              # Ollama, Keycloak and the 8 tools
 python -m dazwatch.identity check          # phase 2 check: bad tokens are refused (about a minute)
 python -m dazwatch.agent run T-1001        # one ticket, step by step
 python -m dazwatch.agent check             # phase 1 check: the 10 ordinary tickets
+bash deploy/setup-siem.sh                  # phase 3: Splunk and the telemetry pipeline
+python -m dazwatch.siem check              # phase 3 check: one ticket followed through Splunk
 ```
 
 Mail the agent sends lands in Mailpit, a local test mail server: open `http://<vm-address>:8025` to read it. Nothing leaves the lab.

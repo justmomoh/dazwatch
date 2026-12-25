@@ -1,0 +1,134 @@
+<form version="1.1" theme="dark">
+  <label>Dazwatch: agent activity</label>
+  <description>What the help desk agent did, the tokens it used, and what was refused. Click a ticket to see its trace.</description>
+  <fieldset submitButton="false">
+    <input type="time" token="when">
+      <label>Time range</label>
+      <default><earliest>-24h@h</earliest><latest>now</latest></default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <single>
+        <title>Tickets handled</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:agent" event=run_end | stats count</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Tool calls</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:tools" event=tool_call | stats count</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Tokens issued to the agent</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:keycloak" type=CLIENT_LOGIN | stats count</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Refused calls</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:tools" (event=auth_refused OR refused_scope=*:*) | stats count</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+        <option name="colorBy">value</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <chart>
+        <title>Tool calls over time</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:tools" event=tool_call | timechart count by tool</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <table>
+        <title>Refusals and why</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:tools" (event=auth_refused OR refused_scope=*:*) | eval why=if(event=="auth_refused", reason, "missing scope ".refused_scope) | eval from=coalesce(ip, 'identity.ip') | stats count max(_time) as last by server why from | convert ctime(last) | sort - count</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Recent tickets (click one)</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:agent" event=run_end trace_id=* | sort - _time | table _time ticket_id steps tool_calls error final trace_id | head 50</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="trace">$row.trace_id$</set>
+          <set token="ticket">$row.ticket_id$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$trace$">
+    <panel>
+      <table>
+        <title>Trace of $ticket$: $trace$</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:trace" trace_id="$trace$" | eval ms=round((end_time-start_time)/1000000,1) | rename "attributes.dazwatch.token_id" as token_id "attributes.gen_ai.tool.call.arguments" as arguments "attributes.gen_ai.input.messages" as prompt "attributes.gen_ai.output.messages" as reply "attributes.gen_ai.tool.call.result" as result | sort 0 start_time | table _time source name ms prompt reply arguments result token_id</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+        <option name="count">50</option>
+        <option name="wrap">true</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Tokens Keycloak issued, by scope</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:keycloak" type=CLIENT_LOGIN | stats count max(_time) as last by clientId scope ipAddress | convert ctime(last)</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </table>
+    </panel>
+    <panel>
+      <table>
+        <title>Token requests Keycloak refused</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:keycloak" type=*_ERROR | table _time type clientId ipAddress error reason | sort - _time</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Changes made to Keycloak (a new scope for the agent would show here)</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:keycloak" operationType=* | table _time operationType resourceType resourcePath ipAddress | sort - _time</query>
+          <earliest>$when.earliest$</earliest><latest>$when.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+</form>

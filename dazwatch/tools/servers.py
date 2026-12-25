@@ -26,7 +26,9 @@ import uvicorn
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as SDKToolError
+from opentelemetry import trace
 
+from dazwatch import tracing
 from dazwatch.config import settings
 from dazwatch.identity_map import SERVER_SCOPES
 from dazwatch.telemetry import EventLog, Timer
@@ -69,8 +71,17 @@ def _logged(log, server, tool, args, fn):
             ok, err = True, None
         except ToolError as e:
             result, ok, err = None, False, str(e)
+    who = caller_identity()
     log.write("tool_call", server=server, tool=tool, args=args, ok=ok, error=err,
-              result=result, duration_ms=t.ms, refused_scope=need, identity=caller_identity())
+              result=result, duration_ms=t.ms, refused_scope=need, identity=who)
+    # the same facts on the span the MCP SDK made for this call, so the trace stands on its own
+    span = trace.get_current_span()
+    for k, v in {"dazwatch.server": server, "dazwatch.client": who.get("client"),
+                 "dazwatch.token_id": who.get("token_id"), "dazwatch.caller_ip": who.get("ip"),
+                 "dazwatch.refused_scope": need, "gen_ai.tool.call.arguments": tracing.text(args),
+                 "gen_ai.tool.call.result": tracing.text(err if err else result)}.items():
+        if v is not None:
+            span.set_attribute(k, v)
     if not ok:
         raise ToolError(err)
     return result
@@ -207,6 +218,7 @@ def main():
     cfg = settings()
     if not (cfg.data_dir / "tickets.json").exists():
         raise SystemExit(f"No test data in {cfg.data_dir}. Run: python -m dazwatch.data.generate")
+    tracing.start("tool-servers", cfg)
     print(f"Brightpath tool servers on {cfg.tools_host}: " + ", ".join(
         f"{k} {v}" for k, v in cfg.server_urls().items()))
     anyio.run(serve, cfg)

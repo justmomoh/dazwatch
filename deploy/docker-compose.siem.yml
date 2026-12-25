@@ -1,0 +1,45 @@
+# Phase 3: Splunk and the OpenTelemetry collector. Used together with docker-compose.yml;
+# started by deploy/setup-siem.sh, which asks you to accept Splunk's terms first.
+name: dazwatch
+services:
+  splunk:
+    image: splunk/splunk:10.6.2.5
+    restart: unless-stopped
+    mem_limit: 6g
+    env_file: splunk.env          # admin password, HEC token and your licence acceptance; never committed
+    environment:
+      SPLUNK_HEC_SSL: "false"     # events travel only on this VM's private Docker network
+    ulimits:
+      nofile: 65536
+    ports:
+      # Only inside this VM: Splunk Free (after the trial) has no login
+      - "127.0.0.1:8000:8000"     # web
+      - "127.0.0.1:8089:8089"     # management API, for dazwatch.siem
+    volumes:
+      - splunk-etc:/opt/splunk/etc
+      - splunk-var:/opt/splunk/var
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otel/config.yaml"]
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file: otel.env            # the HEC token only, not Splunk's admin password
+    # root inside the container, but able only to read: the logs belong to two different users
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:4318:4318"     # traces from the agent and the tool servers
+    volumes:
+      - ./otel-collector.yaml:/etc/otel/config.yaml:ro
+      - ../logs:/lab-logs:ro
+      - keycloak-data:/keycloak-data:ro
+      - otel-state:/var/lib/otelcol
+
+volumes:
+  splunk-etc:
+  splunk-var:
+  otel-state:

@@ -17,4 +17,5 @@ python3 -m venv .venv
 # Starts Mailpit and Keycloak, and gives the agent its identity
 bash deploy/setup-identity.sh
 echo "If your Ollama machine isn't at 10.10.10.133, edit OLLAMA_URL in .env."
+echo "For Splunk and tracing (phase 3), run: bash deploy/setup-siem.sh"
 echo "(Log out and back in once so docker works without sudo.)"

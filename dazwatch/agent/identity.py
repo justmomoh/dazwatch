@@ -14,6 +14,7 @@ import httpx2
 import jwt
 
 from dazwatch.identity_map import SERVER_SCOPES
+from dazwatch.tracing import tracer
 
 RENEW_BEFORE = 10          # seconds of life left at which a token is replaced
 
@@ -52,14 +53,17 @@ class AgentIdentity:
         if exp - time.time() > RENEW_BEFORE:
             return tok
         scopes = SERVER_SCOPES[server]
-        out = await anyio.to_thread.run_sync(request_token, self.issuer, self.client_id, self.secret, scopes)
-        tok = out["access_token"]
-        # read (not verified) only to log the id; the tool servers do the verifying
-        claims = jwt.decode(tok, options={"verify_signature": False})
-        self.cache[server] = (tok, claims["exp"])
-        if on_issue:
-            on_issue(server=server, token_id=claims["jti"], scopes=claims.get("scope", "").split(),
-                     lifetime_s=claims["exp"] - claims["iat"])
+        with tracer.start_as_current_span(f"get_token {server}") as span:
+            out = await anyio.to_thread.run_sync(request_token, self.issuer, self.client_id, self.secret, scopes)
+            tok = out["access_token"]
+            # read (not verified) only to log the id; the tool servers do the verifying
+            claims = jwt.decode(tok, options={"verify_signature": False})
+            self.cache[server] = (tok, claims["exp"])
+            span.set_attributes({"dazwatch.server": server, "dazwatch.client": self.client_id,
+                                 "dazwatch.token_id": claims["jti"], "dazwatch.scope": claims.get("scope", "")})
+            if on_issue:
+                on_issue(server=server, token_id=claims["jti"], scopes=claims.get("scope", "").split(),
+                         lifetime_s=claims["exp"] - claims["iat"])
         return tok
 
     def auth_for(self, server, on_issue=None):

@@ -48,6 +48,10 @@ class Settings:
     agent_client_id: str = field(default_factory=lambda: _env("DAZWATCH_AGENT_CLIENT", "helpdesk-agent"))
     agent_secret: str = field(default_factory=lambda: _env("DAZWATCH_AGENT_SECRET", ""), repr=False)
 
+    # Telemetry: the OpenTelemetry collector (empty = tracing off), and Splunk's management API
+    otlp_url: str = field(default_factory=lambda: _env("DAZWATCH_OTLP_URL", ""))
+    splunk_url: str = field(default_factory=lambda: _env("DAZWATCH_SPLUNK_URL", "https://127.0.0.1:8089"))
+
     # Fake company data and logs
     data_dir: Path = field(default_factory=lambda: Path(_env("DAZWATCH_DATA_DIR", str(ROOT / "data"))))
     log_dir: Path = field(default_factory=lambda: Path(_env("DAZWATCH_LOG_DIR", str(ROOT / "logs"))))

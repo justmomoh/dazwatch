@@ -1,5 +1,7 @@
-# The MCP SDK 2.x (MCPServer) and token checking; phase 3 adds OpenTelemetry.
+# The MCP SDK 2.x (MCPServer) and token checking, and OpenTelemetry.
 mcp>=2.3,<3
 anyio>=4
 pyjwt[crypto]>=2.10
 uvicorn>=0.30
+opentelemetry-sdk>=1.40,<2
+opentelemetry-exporter-otlp-proto-http>=1.40,<2

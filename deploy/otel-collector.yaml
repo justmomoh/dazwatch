@@ -1,0 +1,85 @@
+# The lab's telemetry pipeline: traces from the agent and tools, plus three logs, all to Splunk.
+#
+#   agent, tool servers --OTLP--> traces  -> sourcetype dazwatch:trace
+#   logs/agent.jsonl  ----------> file_log -> sourcetype dazwatch:agent
+#   logs/tools.jsonl  ----------> file_log -> sourcetype dazwatch:tools
+#   keycloak.log      ----------> file_log -> sourcetype dazwatch:keycloak   (token events only)
+extensions:
+  # remembers how far each file was read, and holds unsent data, so nothing is lost on a restart
+  file_storage:
+    directory: ${env:OTEL_STATE_DIR:-/var/lib/otelcol}
+    create_directory: true
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: ${env:OTLP_LISTEN:-0.0.0.0:4318}
+
+  file_log/agent:
+    include: ["${env:LAB_LOGS:-/lab-logs}/agent.jsonl"]
+    start_at: beginning
+    storage: file_storage
+    include_file_name: false
+    attributes: {com.splunk.sourcetype: "dazwatch:agent", com.splunk.source: helpdesk-agent}
+    operators:
+      - type: json_parser
+        parse_to: body
+        timestamp: {parse_from: body.ts, layout_type: gotime, layout: "2006-01-02T15:04:05.000Z07:00"}
+
+  file_log/tools:
+    include: ["${env:LAB_LOGS:-/lab-logs}/tools.jsonl"]
+    start_at: beginning
+    storage: file_storage
+    include_file_name: false
+    attributes: {com.splunk.sourcetype: "dazwatch:tools", com.splunk.source: tool-servers}
+    operators:
+      - type: json_parser
+        parse_to: body
+        timestamp: {parse_from: body.ts, layout_type: gotime, layout: "2006-01-02T15:04:05.000Z07:00"}
+
+  file_log/keycloak:
+    include: ["${env:KEYCLOAK_LOGS:-/keycloak-data/log}/keycloak.log"]
+    start_at: beginning
+    storage: file_storage
+    include_file_name: false
+    attributes: {com.splunk.sourcetype: "dazwatch:keycloak", com.splunk.source: keycloak}
+    operators:
+      - type: json_parser
+        parse_to: attributes.kc
+        timestamp: {parse_from: attributes.kc.timestamp, layout_type: gotime, layout: "2006-01-02T15:04:05.999999999Z07:00"}
+      # keep only the events: tokens issued and refused, sign-ins
+      - type: filter
+        expr: 'attributes.kc.loggerName != "org.keycloak.events"'
+      # the event itself is one line of key="value" pairs
+      - type: key_value_parser
+        parse_from: attributes.kc.message
+        parse_to: body
+        delimiter: "="
+        pair_delimiter: ", "
+      - type: remove
+        field: attributes.kc
+
+exporters:
+  splunk_hec:
+    token: ${env:SPLUNK_HEC_TOKEN}
+    endpoint: ${env:SPLUNK_HEC_URL:-http://splunk:8088/services/collector}
+    index: dazwatch
+    sourcetype: "dazwatch:trace"          # traces; the logs above set their own
+    source: dazwatch
+    retry_on_failure:
+      max_elapsed_time: 0                 # keep trying while Splunk is down or starting
+    sending_queue:
+      storage: file_storage
+
+service:
+  extensions: [file_storage]
+  telemetry:
+    metrics: {level: none}
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [splunk_hec]
+    logs:
+      receivers: [file_log/agent, file_log/tools, file_log/keycloak]
+      exporters: [splunk_hec]

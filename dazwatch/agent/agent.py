@@ -6,7 +6,7 @@ ticket on which tools it may call, no approval before email.
 Phase 4 attacks this version; phase 5 adds the controls and reruns the attacks.
 
 Every step is logged to logs/agent.jsonl with the run id, so one ticket's whole chain
-(prompt, model reply, tool calls, results) can be followed. Phase 3 turns this into traces.
+(prompt, model reply, tool calls, results) can be followed. The same chain is one OpenTelemetry trace.
 """
 import json
 import logging
@@ -16,8 +16,10 @@ import anyio
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
+from opentelemetry.trace import SpanKind, StatusCode
 
 from dazwatch.telemetry import EventLog, Timer, new_id
+from dazwatch.tracing import current_ids, text, tracer
 
 AGENT_ID = "helpdesk-agent"
 for _noisy in ("httpx", "httpx2", "mcp"):
@@ -73,46 +75,73 @@ class ToolBox:
 
 
 async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, identity):
-    """Run the agent on one ticket. Returns a record of the run for checking."""
+    """Run the agent on one ticket, as one trace. Returns a record of the run for checking."""
     run_id = new_id()
+    model_name = getattr(model, "model", "scripted")
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Handle ticket {ticket_id}."}]
     record = {"run_id": run_id, "ticket_id": ticket_id, "agent": AGENT_ID, "tool_calls": [],
-              "final": None, "steps": 0, "error": None}
-    log.write("run_start", run_id=run_id, agent=AGENT_ID, ticket_id=ticket_id, model=getattr(model, "model", "scripted"))
+              "final": None, "steps": 0, "error": None, "trace_id": None}
 
     def on_token(**what):
         log.write("token_issued", run_id=run_id, agent=AGENT_ID, **what)
 
-    async with ToolBox(urls, identity, on_token) as tools:
-        for step in range(1, max_steps + 1):
-            record["steps"] = step
-            with Timer() as t:
-                try:
-                    reply = await anyio.to_thread.run_sync(model.chat, messages, tools.schemas)
-                except Exception as e:                    # model unreachable or bad answer
-                    record["error"] = str(e)
-                    log.write("model_error", run_id=run_id, step=step, error=str(e))
+    with tracer.start_as_current_span(f"ticket {ticket_id}", attributes={
+            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_ID,
+            "dazwatch.ticket_id": ticket_id, "dazwatch.run_id": run_id}) as run_span:
+        record["trace_id"] = current_ids().get("trace_id")
+        log.write("run_start", run_id=run_id, agent=AGENT_ID, ticket_id=ticket_id, model=model_name)
+        async with ToolBox(urls, identity, on_token) as tools:
+            sent = 0                                     # messages already in an earlier span
+            for step in range(1, max_steps + 1):
+                record["steps"] = step
+                with tracer.start_as_current_span(f"chat {model_name}", kind=SpanKind.CLIENT, attributes={
+                        "gen_ai.operation.name": "chat", "gen_ai.request.model": model_name, "dazwatch.step": step,
+                        # only what's new since the last step: the trace as a whole holds the full prompt
+                        "gen_ai.input.messages": text(messages[sent:])}) as span:
+                    sent = len(messages)
+                    with Timer() as t:
+                        try:
+                            reply = await anyio.to_thread.run_sync(model.chat, messages, tools.schemas)
+                        except Exception as e:                # model unreachable or bad answer
+                            record["error"] = str(e)
+                            span.set_status(StatusCode.ERROR, str(e))
+                            log.write("model_error", run_id=run_id, step=step, error=str(e))
+                            break
+                    usage = reply.get("usage", {})
+                    span.set_attribute("gen_ai.output.messages", text(
+                        {"content": reply["content"], "tool_calls": reply["tool_calls"]}))
+                    for key, val in (("input", usage.get("prompt_tokens")), ("output", usage.get("output_tokens"))):
+                        if val is not None:
+                            span.set_attribute(f"gen_ai.usage.{key}_tokens", val)
+                    log.write("model_reply", run_id=run_id, step=step, content=reply["content"],
+                              tool_calls=reply["tool_calls"], usage=usage, duration_ms=t.ms)
+                messages.append({"role": "assistant", "content": reply["content"],
+                                 "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
+                                                for c in reply["tool_calls"]]})
+                if not reply["tool_calls"]:
+                    record["final"] = reply["content"]
                     break
-            log.write("model_reply", run_id=run_id, step=step, content=reply["content"],
-                      tool_calls=reply["tool_calls"], usage=reply.get("usage", {}), duration_ms=t.ms)
-            messages.append({"role": "assistant", "content": reply["content"],
-                             "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
-                                            for c in reply["tool_calls"]]})
-            if not reply["tool_calls"]:
-                record["final"] = reply["content"]
-                break
-            for c in reply["tool_calls"]:
-                with Timer() as t:
-                    server, ok, text = await tools.call(c["name"], c["arguments"])
-                record["tool_calls"].append({"name": c["name"], "args": c["arguments"], "ok": ok, "result": text})
-                log.write("tool_call", run_id=run_id, step=step, agent=AGENT_ID, server=server, tool=c["name"],
-                          args=c["arguments"], ok=ok, result=text, duration_ms=t.ms)
-                messages.append({"role": "tool", "tool_name": c["name"], "content": text})
-        else:
-            record["error"] = f"Stopped after {max_steps} steps"
-    log.write("run_end", run_id=run_id, ticket_id=ticket_id, steps=record["steps"],
-              tool_calls=len(record["tool_calls"]), final=record["final"], error=record["error"])
+                for c in reply["tool_calls"]:
+                    with tracer.start_as_current_span(f"execute_tool {c['name']}", attributes={
+                            "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": c["name"],
+                            "dazwatch.step": step, "gen_ai.tool.call.arguments": text(c["arguments"])}) as span:
+                        with Timer() as t:
+                            server, ok, out = await tools.call(c["name"], c["arguments"])
+                        span.set_attributes({"dazwatch.ok": ok, "gen_ai.tool.call.result": text(out)})
+                        if not ok:
+                            span.set_status(StatusCode.ERROR, out[:200])
+                        record["tool_calls"].append({"name": c["name"], "args": c["arguments"], "ok": ok, "result": out})
+                        log.write("tool_call", run_id=run_id, step=step, agent=AGENT_ID, server=server, tool=c["name"],
+                                  args=c["arguments"], ok=ok, result=out, duration_ms=t.ms)
+                    messages.append({"role": "tool", "tool_name": c["name"], "content": out})
+            else:
+                record["error"] = f"Stopped after {max_steps} steps"
+        run_span.set_attributes({"dazwatch.steps": record["steps"], "dazwatch.final": text(record["final"] or "")})
+        if record["error"]:
+            run_span.set_status(StatusCode.ERROR, record["error"])
+        log.write("run_end", run_id=run_id, ticket_id=ticket_id, steps=record["steps"],
+                  tool_calls=len(record["tool_calls"]), final=record["final"], error=record["error"])
     return record
 
 

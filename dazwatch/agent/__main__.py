@@ -15,6 +15,7 @@ import anyio
 from dazwatch.agent.agent import check, handle_ticket, load_evals
 from dazwatch.agent.identity import AgentIdentity, IdentityError
 from dazwatch.agent.llm import ModelError, OllamaChat
+from dazwatch import tracing
 from dazwatch.config import settings
 from dazwatch.telemetry import EventLog, now_iso
 
@@ -41,6 +42,8 @@ def cmd_run(cfg, ticket):
                     ticket, model_for(cfg), cfg.server_urls(), log, cfg.max_steps)
     print(f"{ticket}  run {rec['run_id']}  {rec['steps']} steps  {time.monotonic() - t0:.0f}s")
     show(rec)
+    if cfg.otlp_url:
+        print(f"  trace: {rec['trace_id']}")
     evals = load_evals(cfg.data_dir)
     if ticket in evals:
         ok, why = check(rec, evals[ticket])
@@ -115,6 +118,7 @@ def main(argv=None):
     sub.add_parser("ping", help="check Ollama, Keycloak and the tool servers")
     a = p.parse_args(argv)
     cfg = settings()
+    provider = tracing.start("helpdesk-agent", cfg) if a.cmd != "ping" else None
     try:
         if a.cmd == "run":
             cmd_run(cfg, a.ticket)
@@ -126,6 +130,9 @@ def main(argv=None):
         sys.exit(f"Model error: {e}")
     except IdentityError as e:
         sys.exit(f"Identity error: {e}")
+    finally:
+        if provider:
+            provider.shutdown()             # send the last spans before exiting
 
 
 if __name__ == "__main__":

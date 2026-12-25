@@ -3,3 +3,5 @@ __pycache__/
 logs/
 .env
 deploy/keycloak.env
+deploy/splunk.env
+deploy/otel.env

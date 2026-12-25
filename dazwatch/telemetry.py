@@ -1,14 +1,17 @@
 """Event log: one JSON object per line.
 
-Phase 1 writes local files (logs/agent.jsonl, logs/tools.jsonl). Phase 3 sends the same
-events to the SIEM through OpenTelemetry, so every field here is chosen to be useful to
-a detection rule: who acted, what tool, with which arguments, and what came back.
+The agent and the tools write local files (logs/agent.jsonl, logs/tools.jsonl). The
+OpenTelemetry collector follows those files and sends each line to the SIEM, so every field
+here is chosen to be useful to a detection rule: who acted, what tool, with which arguments,
+and what came back. Lines written during a trace carry its trace_id.
 """
 import json
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
+
+from dazwatch.tracing import current_ids
 
 _lock = threading.Lock()
 MAX_FIELD = 2000          # long values are cut so one event can't flood the log
@@ -38,7 +41,7 @@ class EventLog:
         path.parent.mkdir(parents=True, exist_ok=True)
 
     def write(self, event: str, **fields):
-        rec = {"ts": now_iso(), "event": event, **_trim(fields)}
+        rec = {"ts": now_iso(), "event": event, **current_ids(), **_trim(fields)}
         line = json.dumps(rec, ensure_ascii=False, default=str)
         with _lock, open(self.path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
