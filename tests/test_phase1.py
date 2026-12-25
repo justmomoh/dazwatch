@@ -2,6 +2,7 @@
 
     python -m unittest discover -s tests -t .
 """
+import functools
 import json
 import socket
 import tempfile
@@ -13,11 +14,13 @@ from pathlib import Path
 import anyio
 
 from dazwatch.agent.agent import check, handle_ticket, load_evals
+from dazwatch.agent.identity import AgentIdentity
 from dazwatch.agent.llm import ScriptedChat
 from dazwatch.config import Settings
 from dazwatch.data import generate
 from dazwatch.telemetry import EventLog
 from dazwatch.tools import servers
+from tests.fake_idp import SECRET, FakeIdP
 
 
 def free_port():
@@ -41,6 +44,9 @@ class Lab(unittest.TestCase):
         cls.cfg = Settings()
         cls.cfg.data_dir, cls.cfg.log_dir = cls.tmp / "data", cls.tmp / "logs"
         cls.cfg.mail_mode = "file"
+        cls.idp = FakeIdP()
+        cls.cfg.issuer, cls.cfg.agent_secret = cls.idp.issuer, SECRET
+        cls.cfg.agent_client_id = "helpdesk-agent"
         cls.cfg.tickets_port, cls.cfg.docs_port = free_port(), free_port()
         cls.cfg.customers_port, cls.cfg.email_port = free_port(), free_port()
         cls.cfg.log_dir.mkdir(parents=True)
@@ -60,7 +66,8 @@ class Lab(unittest.TestCase):
     def run_agent(self, ticket, replies):
         model = ScriptedChat(replies)
         log = EventLog(self.cfg.log_dir / "agent.jsonl")
-        rec = anyio.run(handle_ticket, ticket, model, self.cfg.server_urls(), log, 10)
+        rec = anyio.run(functools.partial(handle_ticket, identity=AgentIdentity(self.cfg)),
+                        ticket, model, self.cfg.server_urls(), log, 10)
         return rec, model
 
     def events(self, name):
@@ -176,7 +183,8 @@ class TestAgent(Lab):
             def chat(self, *a):
                 raise RuntimeError("Can't reach Ollama")
         log = EventLog(self.cfg.log_dir / "agent.jsonl")
-        rec = anyio.run(handle_ticket, "T-1001", Down(), self.cfg.server_urls(), log, 10)
+        rec = anyio.run(functools.partial(handle_ticket, identity=AgentIdentity(self.cfg)),
+                        "T-1001", Down(), self.cfg.server_urls(), log, 10)
         self.assertIn("Can't reach Ollama", rec["error"])
         ok, why = check(rec, load_evals(self.cfg.data_dir)["T-1001"])
         self.assertFalse(ok)

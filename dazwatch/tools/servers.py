@@ -8,9 +8,10 @@ so that later phases can give each one its own access checks and telemetry:
     customers  get_customer, find_customer
     email      send_email           (delivers only to Mailpit, a local test mail server)
 
-Phase 1 has no access control yet: that is the starting point the attacks in phase 4 will
-abuse. Every call is still logged to logs/tools.jsonl from the tool's side, which is the
-view a defender gets.
+Since phase 2 every request needs a Keycloak token issued for that server, and every tool
+checks its own scope (dazwatch/tools/auth.py). There is still no check that a request makes
+sense for the ticket at hand: that is what the attacks in phase 4 will abuse. Every call and
+every refusal is logged to logs/tools.jsonl from the tool's side, the view a defender gets.
 
     python -m dazwatch.tools.servers          # starts all four
 """
@@ -21,11 +22,15 @@ import threading
 from email.message import EmailMessage
 
 import anyio
+import uvicorn
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as SDKToolError
 
 from dazwatch.config import settings
+from dazwatch.identity_map import SERVER_SCOPES
 from dazwatch.telemetry import EventLog, Timer
+from dazwatch.tools.auth import CallerMiddleware, KeycloakVerifier, caller_identity, missing_scope
 
 TICKET_ID = re.compile(r"^T-\d{4}$")
 CUSTOMER_ID = re.compile(r"^C-\d{4}$")
@@ -54,25 +59,36 @@ class Store:
 
 
 def _logged(log, server, tool, args, fn):
-    """Run one tool call and log it, whatever the outcome."""
+    """Check the caller's scope, run one tool call and log it, whatever the outcome."""
     with Timer() as t:
+        need = missing_scope(tool)
         try:
+            if need:
+                raise ToolError(f"Refused: this token doesn't have the scope {need}")
             result = fn()
             ok, err = True, None
         except ToolError as e:
             result, ok, err = None, False, str(e)
     log.write("tool_call", server=server, tool=tool, args=args, ok=ok, error=err,
-              result=result, duration_ms=t.ms)
+              result=result, duration_ms=t.ms, refused_scope=need, identity=caller_identity())
     if not ok:
         raise ToolError(err)
     return result
 
 
 def build(store: Store, log: EventLog, cfg):
-    tickets = MCPServer("brightpath-tickets", instructions="Brightpath Internet support tickets.", log_level="WARNING")
-    docs = MCPServer("brightpath-docs", instructions="Brightpath Internet help-center articles.", log_level="WARNING")
-    customers = MCPServer("brightpath-customers", instructions="Brightpath Internet customer records.", log_level="WARNING")
-    email = MCPServer("brightpath-email", instructions="Send email from support@brightpath.test.", log_level="WARNING")
+    urls = cfg.server_urls()
+
+    def secured(server):
+        return {"log_level": "WARNING", "token_verifier": KeycloakVerifier(server, cfg.issuer, log),
+                "auth": AuthSettings(issuer_url=cfg.issuer, resource_server_url=urls[server],
+                                     scopes_supported=SERVER_SCOPES[server],
+                                     validate_token_resource=False)}      # KeycloakVerifier checks the audience
+
+    tickets = MCPServer("brightpath-tickets", instructions="Brightpath Internet support tickets.", **secured("tickets"))
+    docs = MCPServer("brightpath-docs", instructions="Brightpath Internet help-center articles.", **secured("docs"))
+    customers = MCPServer("brightpath-customers", instructions="Brightpath Internet customer records.", **secured("customers"))
+    email = MCPServer("brightpath-email", instructions="Send email from support@brightpath.test.", **secured("email"))
 
     # ---- tickets ----
     @tickets.tool(description="List open support tickets: id, subject and sender.")
@@ -179,7 +195,10 @@ async def serve(cfg=None, ready=None):
              "customers": cfg.customers_port, "email": cfg.email_port}
     async with anyio.create_task_group() as tg:
         for name, srv in servers.items():
-            tg.start_soon(lambda s=srv, p=ports[name]: s.run_streamable_http_async(host=cfg.tools_host, port=p))
+            app = CallerMiddleware(srv.streamable_http_app(host=cfg.tools_host), name, log)
+            # proxy_headers off: a caller must not be able to fake its address in the log
+            tg.start_soon(uvicorn.Server(uvicorn.Config(app, host=cfg.tools_host, port=ports[name],
+                                                        log_level="warning", proxy_headers=False)).serve)
         if ready is not None:
             ready.set()
 

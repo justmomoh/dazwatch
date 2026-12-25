@@ -14,12 +14,7 @@ python3 -m venv .venv
 [[ -f .env ]] || cp deploy/dazwatch.env.example .env
 [[ -f data/tickets.json ]] || .venv/bin/python -m dazwatch.data.generate
 
-sudo docker compose -f deploy/docker-compose.yml up -d
-
-echo
-echo "Done. Edit .env if your Ollama machine's address isn't 10.10.10.133, then:"
-echo "  source .venv/bin/activate"
-echo "  python -m dazwatch.tools.servers &      # the four tool servers"
-echo "  python -m dazwatch.agent ping            # check Ollama and the tools"
-echo "  python -m dazwatch.agent check           # phase 1: the 10 ordinary tickets"
+# Starts Mailpit and Keycloak, and gives the agent its identity
+bash deploy/setup-identity.sh
+echo "If your Ollama machine isn't at 10.10.10.133, edit OLLAMA_URL in .env."
 echo "(Log out and back in once so docker works without sudo.)"

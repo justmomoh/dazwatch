@@ -1,4 +1,4 @@
-# Dazwatch lab services. Phase 1: Mailpit only. Phase 2 adds Keycloak, phase 3 Splunk.
+# Dazwatch lab services: Mailpit (phase 1) and Keycloak (phase 2). Phase 3 adds Splunk.
 name: dazwatch
 services:
   mailpit:
@@ -8,3 +8,26 @@ services:
     ports:
       - "127.0.0.1:1025:1025"     # SMTP: only the tools on this VM can send
       - "8025:8025"               # Web inbox: open http://<vm-address>:8025 from your desktop to read what the agent "sent"
+
+  keycloak:
+    # The lab's identity provider. start-dev is Keycloak's development mode: plain HTTP and a built-in
+    # database. That's fine here because it listens only inside this VM.
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev
+    restart: unless-stopped
+    mem_limit: 1500m
+    env_file: keycloak.env        # the admin password, made by deploy/setup-identity.sh, never committed
+    environment:
+      KC_HOSTNAME: http://127.0.0.1:8080
+      # Log every token issued or refused, as JSON, for the SIEM in phase 3
+      KC_LOG: console,file
+      KC_LOG_FILE: /opt/keycloak/data/log/keycloak.log
+      KC_LOG_FILE_OUTPUT: json
+      KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+
+volumes:
+  keycloak-data:

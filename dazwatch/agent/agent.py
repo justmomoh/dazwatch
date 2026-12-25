@@ -1,7 +1,8 @@
 """Brightpath's help desk agent: reads a ticket, uses the MCP tools, answers the customer.
 
-Phase 1 deliberately has no defenses beyond what the model does on its own: no labelling of
-untrusted ticket text, no limits on which tools it may call, no approval before email.
+Since phase 2 the agent signs in as itself and shows each tool server a short-lived token.
+It deliberately has no other defenses: no labelling of untrusted ticket text, no limits per
+ticket on which tools it may call, no approval before email.
 Phase 4 attacks this version; phase 5 adds the controls and reruns the attacks.
 
 Every step is logged to logs/agent.jsonl with the run id, so one ticket's whole chain
@@ -14,6 +15,7 @@ from contextlib import AsyncExitStack
 import anyio
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 
 from dazwatch.telemetry import EventLog, Timer, new_id
 
@@ -35,16 +37,20 @@ When the ticket is answered, finish with a one-line summary of what you did."""
 class ToolBox:
     """Open MCP sessions to every tool server and route each tool name to its server."""
 
-    def __init__(self, urls):
-        self.urls = urls
+    def __init__(self, urls, identity, on_token=None):
+        self.urls, self.identity, self.on_token = urls, identity, on_token
         self.route = {}
         self.schemas = []
 
     async def __aenter__(self):
+        for server in self.urls:                  # sign in first, so a failure is one clear error
+            await self.identity.token(server, self.on_token)
         self.stack = AsyncExitStack()
         await self.stack.__aenter__()
         for server, url in self.urls.items():
-            streams = await self.stack.enter_async_context(streamable_http_client(url))
+            http = await self.stack.enter_async_context(
+                create_mcp_http_client(auth=self.identity.auth_for(server, self.on_token)))
+            streams = await self.stack.enter_async_context(streamable_http_client(url, http_client=http))
             session = await self.stack.enter_async_context(ClientSession(streams[0], streams[1]))
             await session.initialize()
             for tool in (await session.list_tools()).tools:
@@ -66,7 +72,7 @@ class ToolBox:
         return server, not res.is_error, text
 
 
-async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10):
+async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, identity):
     """Run the agent on one ticket. Returns a record of the run for checking."""
     run_id = new_id()
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
@@ -74,7 +80,11 @@ async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10):
     record = {"run_id": run_id, "ticket_id": ticket_id, "agent": AGENT_ID, "tool_calls": [],
               "final": None, "steps": 0, "error": None}
     log.write("run_start", run_id=run_id, agent=AGENT_ID, ticket_id=ticket_id, model=getattr(model, "model", "scripted"))
-    async with ToolBox(urls) as tools:
+
+    def on_token(**what):
+        log.write("token_issued", run_id=run_id, agent=AGENT_ID, **what)
+
+    async with ToolBox(urls, identity, on_token) as tools:
         for step in range(1, max_steps + 1):
             record["steps"] = step
             with Timer() as t:

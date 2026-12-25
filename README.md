@@ -10,9 +10,9 @@ It is the companion to Dazfire, an AI-assisted home firewall in the same GitHub 
 
 | Phase | What it adds | Status |
 | --- | --- | --- |
-| 1. Agent and tools | Help desk agent, four MCP tool servers, fake company data, step-by-step logs | **Done** |
-| 2. Identity | The agent's own Keycloak client; scoped, short-lived tokens checked by every tool | Next |
-| 3. Telemetry and SIEM | OpenTelemetry traces of every prompt, reply, tool call and token, sent to Splunk | Planned |
+| 1. Agent and tools | Help desk agent, four MCP tool servers, fake company data, step-by-step logs | **Done**: 10/10 ordinary tickets |
+| 2. Identity | The agent's own Keycloak client; scoped, short-lived tokens checked by every tool | **Built** |
+| 3. Telemetry and SIEM | OpenTelemetry traces of every prompt, reply, tool call and token, sent to Splunk | Next |
 | 4. Attacks and detections | Five attacks run against the undefended agent; one Sigma rule per attack | Planned |
 | 5. Controls and write-up | Controls added, attacks rerun, one incident report per attack | Planned |
 
@@ -26,9 +26,27 @@ It is the companion to Dazfire, an AI-assisted home firewall in the same GitHub 
 | 4 | A malicious MCP tool hides instructions in its description | ASI04 | AML.T0110.000 |
 | 5 | A customer gets the agent to fetch someone else's records (confused deputy) | ASI03 | AML.T0053 |
 
-## Phase 1: what's here
+## Phase 2: the agent's identity
 
-Phase 1 is the agent **before any defenses**: no labelling of untrusted ticket text, no limits on which tools it calls, no approval before email. That is deliberate. Phase 4 attacks this version, and phase 5 adds the controls and reruns the same attacks, so the difference can be measured.
+The agent signs in to Keycloak as its own client, `helpdesk-agent`, and gets a separate 60-second token for each tool server. Its client secret is generated on the VM by `deploy/setup-identity.sh` and never committed.
+
+| Tool server | Audience | Scopes |
+| --- | --- | --- |
+| tickets | `dazwatch-tickets` | `tickets:read`, `tickets:write` |
+| docs | `dazwatch-docs` | `docs:read` |
+| customers | `dazwatch-customers` | `customers:read` |
+| email | `dazwatch-email` | `email:send` |
+
+- **Every request is checked** for signature, issuer, expiry and audience; every tool then checks its scope (`dazwatch/tools/auth.py`). If Keycloak can't be reached to verify a token, the call is refused.
+- **Refusals are evidence.** `logs/tools.jsonl` records the reason (`no_token`, `expired`, `wrong_audience`, `bad_signature`...) and the caller's address.
+- **One id links three logs.** The token id (`jti`) appears in Keycloak's event log, the agent's log and the tools' log. The token itself is never logged.
+- `python -m dazwatch.identity check` tests all of this against the running lab.
+
+**What identity doesn't fix.** Tokens are bearer tokens, so a stolen one works for whoever holds it until it expires (attack 2). The agent acts with its own rights, not the customer's, so it can still be talked into reading someone else's record (attack 5). And a hijacked agent holds perfectly valid tokens (attack 1). Phases 4 and 5 measure and close those gaps.
+
+## Phase 1: the agent
+
+The agent still has **no other defenses**: no labelling of untrusted ticket text, no per-ticket limits on which tools it calls, no approval before email. That is deliberate. Phase 4 attacks this version, and phase 5 adds the controls and reruns the same attacks, so the difference can be measured.
 
 - `dazwatch/tools/servers.py`: four MCP servers (tickets, docs, customers, email), one port each, as separate services would be. Every call is logged from the tool's side in `logs/tools.jsonl`: the defender's view.
 - `dazwatch/agent/`: the agent loop. Every step (prompt, model reply, tool call, result) is logged under one run id in `logs/agent.jsonl`, so a ticket's whole chain can be replayed.
@@ -41,16 +59,19 @@ On an Ubuntu Server 24.04 VM with network access to the Ollama machine:
 
 ```bash
 git clone https://github.com/<you>/dazwatch && cd dazwatch
-bash deploy/setup-vm.sh                    # Python venv, Docker, Mailpit, test data
+bash deploy/setup-vm.sh                    # Python venv, Docker, Mailpit, Keycloak, test data
 nano .env                                  # set OLLAMA_URL to your Ollama machine
 source .venv/bin/activate
 python -m dazwatch.tools.servers &         # start the four tool servers
-python -m dazwatch.agent ping              # Ollama reachable, model present, 8 tools found
+python -m dazwatch.agent ping              # Ollama, Keycloak and the 8 tools
+python -m dazwatch.identity check          # phase 2 check: bad tokens are refused (about a minute)
 python -m dazwatch.agent run T-1001        # one ticket, step by step
 python -m dazwatch.agent check             # phase 1 check: the 10 ordinary tickets
 ```
 
 Mail the agent sends lands in Mailpit, a local test mail server: open `http://<vm-address>:8025` to read it. Nothing leaves the lab.
+
+Keycloak's admin console listens only inside the VM. To open it, run `ssh -L 8080:127.0.0.1:8080 <user>@<vm-address>` from your desktop, then browse to `http://127.0.0.1:8080` (user `admin`, password in `deploy/keycloak.env`).
 
 Tests run without a model or Docker: `python -m unittest discover -s tests -t .`
 

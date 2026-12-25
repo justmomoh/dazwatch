@@ -1,3 +1,5 @@
-# Phase 1. The MCP SDK 2.x (MCPServer); later phases add OpenTelemetry and Keycloak client libraries.
+# The MCP SDK 2.x (MCPServer) and token checking; phase 3 adds OpenTelemetry.
 mcp>=2.3,<3
 anyio>=4
+pyjwt[crypto]>=2.10
+uvicorn>=0.30

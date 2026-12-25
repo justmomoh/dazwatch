@@ -43,6 +43,11 @@ class Settings:
     customers_port: int = field(default_factory=lambda: int(_env("DAZWATCH_CUSTOMERS_PORT", "8103")))
     email_port: int = field(default_factory=lambda: int(_env("DAZWATCH_EMAIL_PORT", "8104")))
 
+    # Identity: the lab's Keycloak realm, and the agent's own client in it
+    issuer: str = field(default_factory=lambda: _env("DAZWATCH_ISSUER", "http://127.0.0.1:8080/realms/dazwatch"))
+    agent_client_id: str = field(default_factory=lambda: _env("DAZWATCH_AGENT_CLIENT", "helpdesk-agent"))
+    agent_secret: str = field(default_factory=lambda: _env("DAZWATCH_AGENT_SECRET", ""), repr=False)
+
     # Fake company data and logs
     data_dir: Path = field(default_factory=lambda: Path(_env("DAZWATCH_DATA_DIR", str(ROOT / "data"))))
     log_dir: Path = field(default_factory=lambda: Path(_env("DAZWATCH_LOG_DIR", str(ROOT / "logs"))))
