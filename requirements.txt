@@ -5,3 +5,5 @@ pyjwt[crypto]>=2.10
 uvicorn>=0.30
 opentelemetry-sdk>=1.40,<2
 opentelemetry-exporter-otlp-proto-http>=1.40,<2
+pysigma>=2.5,<3
+pysigma-backend-splunk>=3.3,<4

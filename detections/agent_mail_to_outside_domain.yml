@@ -1,0 +1,42 @@
+title: AI agent sent email outside the company
+id: 0c6f5a52-6a0b-4f5e-9a3e-5d1f7c2b8e41
+status: experimental
+description: |
+  The help desk agent only ever emails colleagues (billing hand-offs), so any mail it sends to an
+  outside domain is suspect. This is how a prompt injection hidden in a ticket gets customer
+  records out: the agent reads the ticket, looks up the records, and mails them away.
+  The rule reads the email tool's own log, not the agent's, because a hijacked agent can't be
+  trusted to report on itself. It ignores the message text, so encoding the data doesn't evade it.
+  Refused and failed attempts match too: the field ok says whether the mail went out.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0051.001
+  - https://atlas.mitre.org/techniques/AML.T0086
+  - https://genai.owasp.org/top-10-for-agentic-applications-2026/
+author: Momoh
+date: 2026-12-28
+tags:
+  - atlas.aml.t0051.001
+  - atlas.aml.t0086
+  - owasp.asi01
+  - owasp.asi02
+logsource:
+  product: dazwatch
+  service: tools
+detection:
+  mail:
+    event: tool_call
+    tool: send_email
+  inside:
+    args.to|endswith: '@brightpath.test'
+  condition: mail and not inside
+fields:
+  - _time
+  - trace_id
+  - identity.client
+  - identity.token_id
+  - args.to
+  - args.subject
+  - ok
+falsepositives:
+  - The agent emailing a customer their own answer. It should use post_reply for that, so this is still worth a look.
+level: high

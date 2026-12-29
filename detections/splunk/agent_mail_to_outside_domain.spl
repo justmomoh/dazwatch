@@ -1,0 +1,1 @@
+index="dazwatch" sourcetype="dazwatch:tools" event="tool_call" tool="send_email" NOT args.to="*@brightpath.test" | table _time,trace_id,identity.client,identity.token_id,args.to,args.subject,ok
