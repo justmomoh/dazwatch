@@ -1,0 +1,1 @@
+index="dazwatch" sourcetype="dazwatch:agent" event="tool_discovered" status="unapproved" | table _time,trace_id,server,tool,fingerprint

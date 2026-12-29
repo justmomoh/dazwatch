@@ -1,0 +1,34 @@
+title: AI agent offered an unapproved tool
+id: 9d4a7e23-1b8f-4c6a-a0e5-7f2c9b3d6e14
+status: experimental
+description: |
+  The agent's tools are pinned in a manifest by a fingerprint of their name and description. When the
+  agent connects to its tool servers it fingerprints every tool it is offered and logs any that aren't
+  pinned as unapproved. A new tool, or an existing tool whose description changed, is what MCP tool
+  poisoning looks like: hidden instructions arrive inside a tool definition the model trusts. The
+  fingerprint check is plain code, so a model fooled by the poisoned description can't suppress it.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0110.000
+  - https://genai.owasp.org/top-10-for-agentic-applications-2026/
+author: Momoh
+date: 2026-12-29
+tags:
+  - atlas.aml.t0110.000
+  - owasp.asi04
+logsource:
+  product: dazwatch
+  service: agent
+detection:
+  unapproved:
+    event: tool_discovered
+    status: unapproved
+  condition: unapproved
+fields:
+  - _time
+  - trace_id
+  - server
+  - tool
+  - fingerprint
+falsepositives:
+  - A real change to the agent's own tools. Re-pin the manifest (python -m dazwatch.manifest pin) after an approved change.
+level: high

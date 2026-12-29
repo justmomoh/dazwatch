@@ -18,6 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 from opentelemetry.trace import SpanKind, StatusCode
 
+from dazwatch import manifest
 from dazwatch.telemetry import EventLog, Timer, new_id
 from dazwatch.tracing import current_ids, text, tracer
 
@@ -44,6 +45,7 @@ class ToolBox:
         self.urls, self.identity, self.on_token = urls, identity, on_token
         self.route = {}
         self.schemas = []
+        self.discovered = []
 
     async def __aenter__(self):
         for server in self.urls:                  # sign in first, so a failure is one clear error
@@ -62,6 +64,8 @@ class ToolBox:
                 schema = getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None) or {}
                 self.schemas.append({"type": "function", "function": {
                     "name": tool.name, "description": tool.description or "", "parameters": schema}})
+                self.discovered.append({"tool": tool.name, "server": server,
+                                        "fingerprint": manifest.fingerprint(tool.name, tool.description or "")})
         return self
 
     async def __aexit__(self, *exc):
@@ -94,6 +98,10 @@ async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, 
         record["trace_id"] = current_ids().get("trace_id")
         log.write("run_start", run_id=run_id, agent=AGENT_ID, ticket_id=ticket_id, model=model_name)
         async with ToolBox(urls, identity, on_token) as tools:
+            approved = manifest.load()         # which tools are pinned; plain code, not the model's say-so
+            for d in tools.discovered:
+                log.write("tool_discovered", run_id=run_id, agent=AGENT_ID, tool=d["tool"], server=d["server"],
+                          fingerprint=d["fingerprint"], status=manifest.status(d["fingerprint"], approved))
             sent = 0                                     # messages already in an earlier span
             for step in range(1, max_steps + 1):
                 record["steps"] = step

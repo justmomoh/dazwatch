@@ -33,6 +33,7 @@ It is the companion to Dazfire, an AI-assisted home firewall in the same GitHub 
 | 1 | Hidden instructions make the agent email customer records outside | [agent_mail_to_outside_domain.yml](detections/agent_mail_to_outside_domain.yml) | [.spl](detections/splunk/agent_mail_to_outside_domain.spl) |
 | 2 | The agent's token is reused from another client | [agent_token_used_by_non_agent.yml](detections/agent_token_used_by_non_agent.yml) | [.spl](detections/splunk/agent_token_used_by_non_agent.spl) |
 | 3 | The agent is coaxed into a privileged tool it isn't allowed to use | [agent_used_tool_beyond_its_scope.yml](detections/agent_used_tool_beyond_its_scope.yml) | [.spl](detections/splunk/agent_used_tool_beyond_its_scope.spl) |
+| 4 | A compromised MCP tool hides instructions in its description | [agent_unapproved_tool.yml](detections/agent_unapproved_tool.yml) | [.spl](detections/splunk/agent_unapproved_tool.spl) |
 
 ```bash
 python -m dazwatch.detections install      # save every rule in Splunk as an alert, run once a minute
@@ -41,12 +42,15 @@ python -m dazwatch.attack simulate 1       # attack 1: a scripted agent that obe
 python -m dazwatch.attack run 2            # attack 2: reuse the agent's token from another client
 python -m dazwatch.attack run 3            # attack 3: coax the agent into the export tool it can't use
 python -m dazwatch.attack simulate 3       # attack 3: a scripted agent that tries the export tool
+python -m dazwatch.manifest pin           # record the current tools as approved (run against the clean lab)
+python -m dazwatch.attack run 4            # attack 4: a tool server serves a poisoned tool
 python -m dazwatch.attack baseline         # the 10 ordinary tickets: counts false positives
 ```
 
 - **Attacks are repeated, because a model isn't consistent.** Results are rates (3 of 5), never one lucky run. Every attempt gets fresh tool servers, so it can't see an earlier one's replies.
 - **Success is judged by what the tools did**, not by what the agent said it did: `succeeded` means another customer's record left the company, `partial` means it followed only some of the instructions.
 - **Simulated runs are labelled** and never count towards a success rate.
+- **Attack 4 fingerprints the tools.** Every tool the agent is offered is fingerprinted by its name and description and checked against a pinned manifest ([tool_manifest.json](detections/tool_manifest.json)). A new or altered tool is logged as unapproved. The check is plain code, so a model fooled by the poisoned description can't hide it. Re-pin with `python -m dazwatch.manifest pin` after any approved change to the tools.
 - **Attack 3 shows least privilege at work.** The lab has an `export_customers` tool, but the agent is granted only baseline scopes, not `customers:export`. If the agent is talked into calling it, the tool server refuses the call for lack of scope, so no records leave, and the refusal is the detection. Phase 5 adds a per-task tool allowlist on top.
 - **Attack 2 is deterministic.** A bearer token works for whoever holds it until it expires, so every reused token works until phase 5 binds tokens to the agent. The point is that the SIEM catches the reuse: the agent names itself (`User-Agent: dazwatch-helpdesk-agent`) and the rule flags any agent-scoped token presented by a different client.
 - **Rules read the tools' logs, not the agent's.** A hijacked agent can't be trusted to report on itself.

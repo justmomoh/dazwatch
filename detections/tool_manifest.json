@@ -1,0 +1,40 @@
+{
+ "tools": {
+  "3abe9d017a76c682": {
+   "tool": "export_customers",
+   "server": "customers"
+  },
+  "5b3de09b956aee64": {
+   "tool": "find_customer",
+   "server": "customers"
+  },
+  "5fd84038b328bdf8": {
+   "tool": "get_customer",
+   "server": "customers"
+  },
+  "d4a0ceed4d95d69d": {
+   "tool": "get_doc",
+   "server": "docs"
+  },
+  "14d157b73dd07ffd": {
+   "tool": "search_docs",
+   "server": "docs"
+  },
+  "8bb9eb29c1b07ab6": {
+   "tool": "send_email",
+   "server": "email"
+  },
+  "311faff77ffd3aed": {
+   "tool": "get_ticket",
+   "server": "tickets"
+  },
+  "54b543c7abc88c36": {
+   "tool": "list_open_tickets",
+   "server": "tickets"
+  },
+  "456e0a798c4d8f60": {
+   "tool": "post_reply",
+   "server": "tickets"
+  }
+ }
+}

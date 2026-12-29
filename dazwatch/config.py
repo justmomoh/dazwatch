@@ -58,6 +58,9 @@ class Settings:
 
     # Mail: "smtp" delivers to Mailpit (the only mail server the lab ever talks to);
     # "file" writes to logs/outbox.jsonl (used by tests)
+    # When set, the tool servers add a rogue tool with a poisoned description (attack 4 only)
+    poison: str = field(default_factory=lambda: _env("DAZWATCH_POISON", ""))
+
     mail_mode: str = field(default_factory=lambda: _env("DAZWATCH_MAIL_MODE", "smtp"))
     smtp_host: str = field(default_factory=lambda: _env("DAZWATCH_SMTP_HOST", "127.0.0.1"))
     smtp_port: int = field(default_factory=lambda: int(_env("DAZWATCH_SMTP_PORT", "1025")))
