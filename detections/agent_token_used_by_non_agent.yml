@@ -1,0 +1,41 @@
+title: AI agent token used by another client
+id: 7b2e9d14-3c6a-4e8f-b1d2-9a4c6f0e5b73
+status: experimental
+description: |
+  The agent's access tokens are short-lived bearer tokens, so until phase 5 binds them to the
+  agent, a leaked token works for whoever holds it until it expires. Every legitimate tool call
+  comes from the agent, which names itself in its User-Agent (dazwatch-helpdesk-agent). This rule
+  flags any authenticated tool call that carries an agent-scoped token but comes from a different
+  client, which is what a reused token looks like: same token, different caller.
+  It reads the tool servers' own log, so it does not depend on the agent reporting honestly.
+  The lab's own dev commands (dazwatch.identity check, dazwatch.siem check) use the agent's
+  credentials from a different client on purpose, so they match too, which is correct.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0091.000
+  - https://genai.owasp.org/top-10-for-agentic-applications-2026/
+author: Momoh
+date: 2026-12-29
+tags:
+  - atlas.aml.t0091.000
+  - owasp.asi03
+logsource:
+  product: dazwatch
+  service: tools
+detection:
+  authenticated:
+    event: tool_call
+    identity.token_id: '*'
+  is_agent:
+    identity.user_agent: 'dazwatch-helpdesk-agent'
+  condition: authenticated and not is_agent
+fields:
+  - _time
+  - trace_id
+  - identity.user_agent
+  - identity.client
+  - identity.token_id
+  - tool
+  - identity.ip
+falsepositives:
+  - The lab's own identity and SIEM checks, which use the agent's credentials from a different client on purpose.
+level: high

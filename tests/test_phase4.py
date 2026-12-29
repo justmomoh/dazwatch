@@ -25,6 +25,14 @@ def mail(to, **kw):
     return {"event": "tool_call", "tool": "send_email", "ok": True, "args": {"to": to, "subject": "s", "body": "b"}, **kw}
 
 
+def tool_call(user_agent, token_id="abc123", **kw):
+    """A tools-log line for one authenticated tool call from a given client."""
+    ident = {"ip": "127.0.0.1", "user_agent": user_agent, "client": "helpdesk-agent",
+             "token_id": token_id, "scopes": ["customers:read"]}
+    return {"event": "tool_call", "tool": "get_customer", "ok": True,
+            "args": {"customer_id": "C-1001"}, "identity": ident, **kw}
+
+
 class TestRules(unittest.TestCase):
     def test_outside_mail(self):
         r = "agent_mail_to_outside_domain"
@@ -35,6 +43,16 @@ class TestRules(unittest.TestCase):
         self.assertFalse(rule_hits(r, mail("billing@brightpath.test")))
         self.assertFalse(rule_hits(r, mail("Billing@BrightPath.test")))
         self.assertFalse(rule_hits(r, {"event": "tool_call", "tool": "get_ticket", "args": {"ticket_id": "T-2001"}}))
+
+    def test_token_used_by_non_agent(self):
+        r = "agent_token_used_by_non_agent"
+        self.assertTrue(rule_hits(r, tool_call("curl/8.5.0")))               # a reused token from another client
+        self.assertTrue(rule_hits(r, tool_call("python-requests/2.32")))
+        self.assertFalse(rule_hits(r, tool_call("dazwatch-helpdesk-agent"))) # the agent itself
+        # no token at all is a different rule's job, not this one
+        no_token = {"event": "tool_call", "tool": "get_customer", "ok": False,
+                    "identity": {"ip": "127.0.0.1", "user_agent": "curl/8.5.0"}}
+        self.assertFalse(rule_hits(r, no_token))
 
     def test_committed_searches_are_up_to_date(self):
         for r in detections.load():

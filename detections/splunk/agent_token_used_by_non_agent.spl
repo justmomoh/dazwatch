@@ -1,0 +1,1 @@
+index="dazwatch" sourcetype="dazwatch:tools" event="tool_call" identity.token_id="*" NOT identity.user_agent="dazwatch-helpdesk-agent" | table _time,trace_id,identity.user_agent,identity.client,identity.token_id,tool,identity.ip

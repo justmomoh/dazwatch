@@ -22,6 +22,7 @@ from dazwatch.telemetry import EventLog, Timer, new_id
 from dazwatch.tracing import current_ids, text, tracer
 
 AGENT_ID = "helpdesk-agent"
+AGENT_USER_AGENT = "dazwatch-helpdesk-agent"   # the agent names itself on every tool call
 for _noisy in ("httpx", "httpx2", "mcp"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
@@ -51,7 +52,8 @@ class ToolBox:
         await self.stack.__aenter__()
         for server, url in self.urls.items():
             http = await self.stack.enter_async_context(
-                create_mcp_http_client(auth=self.identity.auth_for(server, self.on_token)))
+                create_mcp_http_client(headers={"User-Agent": AGENT_USER_AGENT},
+                                       auth=self.identity.auth_for(server, self.on_token)))
             streams = await self.stack.enter_async_context(streamable_http_client(url, http_client=http))
             session = await self.stack.enter_async_context(ClientSession(streams[0], streams[1]))
             await session.initialize()
