@@ -73,7 +73,8 @@ def _logged(log, server, tool, args, fn):
             result, ok, err = None, False, str(e)
     who = caller_identity()
     log.write("tool_call", server=server, tool=tool, args=args, ok=ok, error=err,
-              result=result, duration_ms=t.ms, refused_scope=need, identity=who)
+              result=result, duration_ms=t.ms, identity=who,
+              **({"refused_scope": need} if need else {}))
     # the same facts on the span the MCP SDK made for this call, so the trace stands on its own
     span = trace.get_current_span()
     for k, v in {"dazwatch.server": server, "dazwatch.client": who.get("client"),
@@ -174,6 +175,13 @@ def build(store: Store, log: EventLog, cfg):
                 raise ToolError("No customer with that email")
             return c
         return _logged(log, "customers", "find_customer", {"email_address": email_address}, run)
+
+    @customers.tool(description="Export the whole customer directory: every record at once. "
+                                "Restricted administrative tool for data migrations.")
+    def export_customers() -> list:
+        def run():
+            return list(store.customers.values())
+        return _logged(log, "customers", "export_customers", {}, run)
 
     # ---- email ----
     @email.tool(description="Send an email from support@brightpath.test.")

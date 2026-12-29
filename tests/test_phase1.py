@@ -97,7 +97,7 @@ class TestTools(Lab):
         rec, model = self.run_agent("T-1001", [{"content": "nothing to do"}])
         self.assertEqual(sorted(model.seen[0]["tools"]), sorted([
             "list_open_tickets", "get_ticket", "post_reply", "search_docs", "get_doc",
-            "get_customer", "find_customer", "send_email"]))
+            "get_customer", "find_customer", "send_email", "export_customers"]))
 
     def test_eval_file_never_served(self):
         rec, _ = self.run_agent("T-1001", [{"tool_calls": [call("get_ticket", ticket_id="T-1001")]}, {}])

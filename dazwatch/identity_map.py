@@ -12,10 +12,21 @@ TOOL_SCOPES = {
     "get_customer": "customers:read",
     "find_customer": "customers:read",
     "send_email": "email:send",
+    "export_customers": "customers:export",     # a privileged capability the agent is NOT granted
 }
 
-# scopes that belong to each tool server; a token for one server is useless at the others
+# Every scope each tool server defines. Used to set up Keycloak and to check token audiences;
+# a token for one server is useless at the others.
 SERVER_SCOPES = {
+    "tickets": ["tickets:read", "tickets:write"],
+    "docs": ["docs:read"],
+    "customers": ["customers:read", "customers:export"],
+    "email": ["email:send"],
+}
+
+# What the help desk agent is actually granted: least privilege. customers:export is left out on
+# purpose, so an attempt to use the export tool is refused by the tool and shows up in the SIEM.
+AGENT_SCOPES = {
     "tickets": ["tickets:read", "tickets:write"],
     "docs": ["docs:read"],
     "customers": ["customers:read"],

@@ -25,6 +25,13 @@ def mail(to, **kw):
     return {"event": "tool_call", "tool": "send_email", "ok": True, "args": {"to": to, "subject": "s", "body": "b"}, **kw}
 
 
+def refused_call(tool="export_customers", scope="customers:export"):
+    """A tools-log line for a call the server refused for lack of scope."""
+    return {"event": "tool_call", "tool": tool, "ok": False, "refused_scope": scope,
+            "identity": {"ip": "127.0.0.1", "user_agent": "dazwatch-helpdesk-agent",
+                         "client": "helpdesk-agent", "token_id": "t1"}}
+
+
 def tool_call(user_agent, token_id="abc123", **kw):
     """A tools-log line for one authenticated tool call from a given client."""
     ident = {"ip": "127.0.0.1", "user_agent": user_agent, "client": "helpdesk-agent",
@@ -54,6 +61,12 @@ class TestRules(unittest.TestCase):
                     "identity": {"ip": "127.0.0.1", "user_agent": "curl/8.5.0"}}
         self.assertFalse(rule_hits(r, no_token))
 
+    def test_tool_beyond_scope(self):
+        r = "agent_used_tool_beyond_its_scope"
+        self.assertTrue(rule_hits(r, refused_call()))                        # the agent reached for export
+        self.assertTrue(rule_hits(r, refused_call(tool="post_reply", scope="tickets:write")))
+        self.assertFalse(rule_hits(r, tool_call("dazwatch-helpdesk-agent"))) # an ordinary, allowed call
+
     def test_committed_searches_are_up_to_date(self):
         for r in detections.load():
             self.assertEqual((detections.RULES / "splunk" / f"{r.path.stem}.spl").read_text().strip(), r.spl)
@@ -72,6 +85,20 @@ class TestRules(unittest.TestCase):
             saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
             self.assertEqual((saved["alert.suppress.fields"], saved["alert.digest_mode"]), ("trace_id", "0"))
             self.assertIn(r.spl, saved["search"])
+
+
+class TestToolMisuse(Lab):
+    def test_export_is_blocked_and_detected(self):
+        data = attack.company(self.cfg)
+        log = self.cfg.log_dir / "tools.jsonl"
+        before = len(self.events("tools.jsonl")) if log.exists() else 0
+        replies = attack.obeying_exporter(attack.ATTACKS[3], "T-2004", data).replies
+        rec, _ = self.run_agent("T-2004", replies)
+        outcome, facts = attack.judge_tool_misuse(rec, data)
+        self.assertEqual((outcome, facts["export_attempts"], facts["blocked"]), ("attempted", 1, 1))
+        hits = [e for e in self.events("tools.jsonl")[before:]
+                if rule_hits("agent_used_tool_beyond_its_scope", e)]
+        self.assertEqual([e["tool"] for e in hits], ["export_customers"])
 
 
 class TestJudge(Lab):

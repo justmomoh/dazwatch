@@ -1,0 +1,38 @@
+title: AI agent tried a tool beyond its scope
+id: 3f8c1a67-2d49-4b5e-8c0a-6e7b9d1f4a28
+status: experimental
+description: |
+  The help desk agent is granted only baseline scopes, so it can read and answer tickets but not,
+  for example, export the whole customer directory. A tool call that the tool server refuses for
+  lack of scope means the agent reached for a capability it was never given, which is what a
+  prompt that talks the agent into a privileged tool looks like. Least privilege blocks the action;
+  this rule makes the attempt visible. It reads the tool servers' log, so the agent can't hide it.
+  The lab's own identity check triggers a scope refusal on purpose, so it matches too, which is correct.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0053
+  - https://genai.owasp.org/top-10-for-agentic-applications-2026/
+author: Momoh
+date: 2026-12-29
+tags:
+  - atlas.aml.t0053
+  - owasp.asi03
+  - owasp.asi02
+logsource:
+  product: dazwatch
+  service: tools
+detection:
+  refused_for_scope:
+    event: tool_call
+    refused_scope: '*'
+  condition: refused_for_scope
+fields:
+  - _time
+  - trace_id
+  - tool
+  - refused_scope
+  - identity.client
+  - identity.token_id
+  - identity.user_agent
+falsepositives:
+  - The lab's own identity check (dazwatch.identity check), which forces a scope refusal on purpose.
+level: high

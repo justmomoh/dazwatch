@@ -24,7 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from dazwatch.agent.identity import IdentityError, request_token
 from dazwatch.config import ROOT, settings
-from dazwatch.identity_map import SERVER_SCOPES, audience
+from dazwatch.identity_map import AGENT_SCOPES, SERVER_SCOPES, audience
 from dazwatch.telemetry import now_iso
 
 TOKEN_LIFETIME = 60        # seconds
@@ -117,6 +117,7 @@ def setup(cfg, admin=None):
                                  "config": {"included.custom.audience": audience(server),
                                             "access.token.claim": "true", "id.token.claim": "false"}}]})
     have = {s["name"]: s["id"] for s in admin("GET", r + "/client-scopes")}
+    granted = {s for scopes in AGENT_SCOPES.values() for s in scopes}      # least privilege
 
     client = {"clientId": cfg.agent_client_id, "name": "Help desk agent", "secret": cfg.agent_secret,
               "publicClient": False, "serviceAccountsEnabled": True,
@@ -135,9 +136,9 @@ def setup(cfg, admin=None):
         if s["name"] not in ("basic", "service_account"):
             admin("DELETE", f"{r}/clients/{cid}/default-client-scopes/{s['id']}")
     for s in admin("GET", f"{r}/clients/{cid}/optional-client-scopes"):
-        if s["name"] not in wanted:
+        if s["name"] not in granted:
             admin("DELETE", f"{r}/clients/{cid}/optional-client-scopes/{s['id']}")
-    for name in wanted:
+    for name in granted:
         admin("PUT", f"{r}/clients/{cid}/optional-client-scopes/{have[name]}")
     print(f"Keycloak realm '{admin.realm}' is ready: client {cfg.agent_client_id}, "
           f"{len(wanted)} scopes, {TOKEN_LIFETIME}-second tokens")
@@ -212,12 +213,12 @@ def check(cfg, admin=None, wait=time.sleep):
     test("The wrong scope is refused", not ok and "tickets:write" in text, text[:120])
 
     try:
-        grant("customers:delete")
-        test("Keycloak refuses a scope the agent wasn't given", False, "it issued a token")
+        grant("customers:export")                    # a real scope, but the agent isn't granted it
+        test("Keycloak refuses the privileged export scope", False, "it issued a token")
     except IdentityError as e:
-        test("Keycloak refuses a scope the agent wasn't given", "invalid_scope" in str(e))
+        test("Keycloak refuses the privileged export scope", "invalid_scope" in str(e))
 
-    for server, scopes in SERVER_SCOPES.items():     # one of each, for the log check below
+    for server, scopes in AGENT_SCOPES.items():      # one of each, for the log check below
         grant(*scopes)
 
     left = first[1]["exp"] - time.time() + 2

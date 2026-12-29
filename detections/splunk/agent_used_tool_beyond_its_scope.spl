@@ -1,0 +1,1 @@
+index="dazwatch" sourcetype="dazwatch:tools" event="tool_call" refused_scope="*" | table _time,trace_id,tool,refused_scope,identity.client,identity.token_id,identity.user_agent

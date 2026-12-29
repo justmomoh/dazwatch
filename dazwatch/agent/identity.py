@@ -13,7 +13,7 @@ import anyio
 import httpx2
 import jwt
 
-from dazwatch.identity_map import SERVER_SCOPES
+from dazwatch.identity_map import AGENT_SCOPES
 from dazwatch.tracing import tracer
 
 RENEW_BEFORE = 10          # seconds of life left at which a token is replaced
@@ -52,7 +52,7 @@ class AgentIdentity:
         tok, exp = self.cache.get(server, (None, 0))
         if exp - time.time() > RENEW_BEFORE:
             return tok
-        scopes = SERVER_SCOPES[server]
+        scopes = AGENT_SCOPES[server]
         with tracer.start_as_current_span(f"get_token {server}") as span:
             out = await anyio.to_thread.run_sync(request_token, self.issuer, self.client_id, self.secret, scopes)
             tok = out["access_token"]
