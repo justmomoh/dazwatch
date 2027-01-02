@@ -90,7 +90,9 @@ def install(splunk, rules):
             # one alert per ticket, not one per email
             "alert.digest_mode": "0", "alert.suppress": "1", "alert.suppress.fields": "trace_id",
             "alert.suppress.period": "1h",
-            # write a notable event the triage board reads, tagged with severity and technique
+            # write a notable event the triage board reads, tagged with severity and technique.
+            # "actions" must name the action, or "action.summary_index.*" is configured but never runs.
+            "actions": "summary_index",
             "action.summary_index": "1", "action.summary_index._name": NOTABLE,
             "action.summary_index.dw_rule": r.title, "action.summary_index.dw_severity": r.level,
             "action.summary_index.dw_atlas": ", ".join(r.atlas), "action.summary_index.dw_owasp": ", ".join(r.owasp),

@@ -107,6 +107,7 @@ class TestRules(unittest.TestCase):
         detections.install(Splunk(fake.url, "x"), detections.load())
         for r in detections.load():
             saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
+            self.assertIn("summary_index", saved["actions"].split(","))     # the action must be enabled, not just set
             self.assertEqual(saved["action.summary_index"], "1")
             self.assertEqual(saved["action.summary_index._name"], siem.NOTABLE)
             self.assertEqual(saved["action.summary_index.dw_rule"], r.title)
