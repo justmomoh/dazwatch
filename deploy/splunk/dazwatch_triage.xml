@@ -18,7 +18,7 @@
     </input>
   </fieldset>
   <search id="base">
-    <query>index=dazwatch_notable | dedup _time trace_id dw_rule | lookup dazwatch_triage_lookup trace_id OUTPUT status note analyst | eval status=if(isnull(status),"new",status) | search status="$status_filter$"</query>
+    <query>| `dazwatch_notable` | dedup trace_id dw_rule | lookup dazwatch_triage_lookup trace_id OUTPUT status note analyst | eval status=if(isnull(status),"new",status) | search status="$status_filter$"</query>
     <earliest>$when.earliest$</earliest>
     <latest>$when.latest$</latest>
   </search>

@@ -79,11 +79,11 @@ class TestSplunkSetup(unittest.TestCase):
         xml.dom.minidom.parse(str(siem.DASHBOARD))
         xml.dom.minidom.parse(str(siem.TRIAGE_DASHBOARD))
 
-    def test_setup_creates_notable_index_and_triage_store(self):
+    def test_setup_creates_macro_and_triage_store(self):
         fake, cfg = FakeSplunk(), Settings()
         siem.setup(cfg, siem.Splunk(fake.url, "x"))
         base = "/servicesNS/nobody/search"
-        self.assertIn(f"{base}/data/indexes/{siem.NOTABLE}", fake.objects)
+        self.assertIn("union", fake.objects[f"{base}/configs/conf-macros/dazwatch_notable"]["definition"])
         self.assertIn(f"{base}/storage/collections/config/{siem.TRIAGE}", fake.objects)
         self.assertEqual(fake.objects[f"{base}/data/transforms/lookups/{siem.TRIAGE_LOOKUP}"]["collection"], siem.TRIAGE)
         self.assertIn(f"{base}/data/ui/views/{siem.TRIAGE_DASHBOARD.stem}", fake.objects)

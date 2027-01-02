@@ -16,7 +16,7 @@ from sigma.collection import SigmaCollection
 from sigma.processing.pipeline import ProcessingPipeline
 
 from dazwatch.config import ROOT, settings
-from dazwatch.siem import INDEX, NOTABLE, SiemError, Splunk
+from dazwatch.siem import INDEX, SiemError, Splunk
 
 RULES = ROOT / "detections"
 PREFIX = "Dazwatch: "
@@ -90,14 +90,21 @@ def install(splunk, rules):
             "is_scheduled": "1", "cron_schedule": "* * * * *", "disabled": "0",
             "alert_type": "number of events", "alert_comparator": "greater than", "alert_threshold": "0",
             "alert.track": "1", "alert.severity": str(SEVERITY[r.level]), "alert.expires": "60d",
-            # digest mode (per result set, not per result): required for the summary_index action below,
-            # and suppression by trace_id keeps it to one alert per ticket
             "alert.digest_mode": "1", "alert.suppress": "1", "alert.suppress.fields": "trace_id",
-            "alert.suppress.period": "1h",
-            # write a notable event the triage board reads, tagged with severity and technique.
-            # "actions" must name the action, or "action.summary_index.*" is configured but never runs.
-            "actions": "summary_index",
-            "action.summary_index": "1", "action.summary_index._name": NOTABLE})
+            "alert.suppress.period": "1h", "actions": ""})      # the triage board reads events live, not a summary
+
+
+def notable_macro(rules):
+    """A Splunk search macro the triage board uses: every detection's events, live, each tagged with
+    its rule, severity and MITRE ATLAS technique. Reading the events directly avoids summary indexing."""
+    legs = []
+    for r in rules:
+        match = r.spl.split("| table")[0].strip().rstrip("|").strip()
+        ev = (f'eval dw_rule="{r.title}", dw_severity="{r.level}", dw_atlas="{", ".join(r.atlas)}", '
+              f'dw_owasp="{", ".join(r.owasp)}", dw_agent="helpdesk-agent"')
+        legs.append(f"[ search {match} | {ev} "
+                    f"| fields _time dw_rule dw_severity dw_atlas dw_owasp dw_agent trace_id ]")
+    return "union " + " ".join(legs)
 
 
 def matches(splunk, rule, earliest="-24h"):

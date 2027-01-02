@@ -31,7 +31,6 @@ SPLUNK_ENV = ROOT / "deploy" / "splunk.env"
 DASHBOARD = ROOT / "deploy" / "splunk" / "dazwatch_activity.xml"
 TRIAGE_DASHBOARD = ROOT / "deploy" / "splunk" / "dazwatch_triage.xml"
 INDEX = "dazwatch"
-NOTABLE = "dazwatch_notable"          # one event per fired alert, for the triage board
 TRIAGE = "dazwatch_triage"            # KV store: an analyst's status per alert, keyed by trace_id
 TRIAGE_LOOKUP = "dazwatch_triage_lookup"
 STATUSES = ("new", "investigating", "contained", "closed", "false_positive")
@@ -126,7 +125,10 @@ def setup(cfg, splunk=None):
     splunk.upsert(app + "/data/indexes", INDEX)
     for st in SOURCETYPES:
         splunk.upsert(app + "/configs/conf-props", st, KV_MODE="json", TRUNCATE="0")
-    splunk.upsert(app + "/data/indexes", NOTABLE)
+    # the triage board reads this macro: the detection events, live, tagged with severity and technique
+    from dazwatch import detections
+    splunk.upsert(app + "/configs/conf-macros", "dazwatch_notable",
+                  definition=detections.notable_macro(detections.load()))
     # KV store collection + lookup: the analyst's triage status per alert
     splunk.upsert(app + "/storage/collections/config", TRIAGE,
                   **{"field.trace_id": "string", "field.status": "string",
@@ -135,7 +137,7 @@ def setup(cfg, splunk=None):
                   collection=TRIAGE, fields_list="_key,trace_id,status,note,analyst,updated")
     for dash in (DASHBOARD, TRIAGE_DASHBOARD):
         splunk.upsert(app + "/data/ui/views", dash.stem, **{"eai:data": dash.read_text()})
-    print(f"Splunk is ready: indexes {INDEX} + {NOTABLE}, {len(SOURCETYPES)} source types, "
+    print(f"Splunk is ready: index {INDEX}, {len(SOURCETYPES)} source types, macro dazwatch_notable, "
           f"dashboards {DASHBOARD.stem} + {TRIAGE_DASHBOARD.stem}")
 
 

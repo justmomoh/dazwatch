@@ -100,17 +100,15 @@ class TestRules(unittest.TestCase):
             self.assertEqual((saved["alert.suppress.fields"], saved["alert.digest_mode"]), ("trace_id", "1"))
             self.assertIn(r.spl, saved["search"])
 
-    def test_install_writes_an_annotated_notable_event(self):
-        from dazwatch import siem
-        from dazwatch.siem import Splunk
-        fake = FakeSplunk()
-        detections.install(Splunk(fake.url, "x"), detections.load())
+    def test_notable_macro_reads_events_live_and_annotated(self):
+        mac = detections.notable_macro(detections.load())
+        self.assertTrue(mac.startswith("union "))
+        self.assertEqual(mac.count("[ search"), len(detections.load()))      # one leg per rule
+        self.assertNotIn("| table", mac)                                     # raw events, not the alert's table
         for r in detections.load():
-            saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
-            self.assertIn("summary_index", saved["actions"].split(","))     # the action must be enabled, not just set
-            self.assertEqual(saved["action.summary_index._name"], siem.NOTABLE)
-            for token in (f'dw_rule="{r.title}"', f'dw_severity="{r.level}"', f'dw_atlas="{r.atlas[0]}'):
-                self.assertIn(token, saved["search"])                        # severity and technique are in the results
+            self.assertIn(f'dw_rule="{r.title}"', mac)
+            self.assertIn(f'dw_severity="{r.level}"', mac)
+            self.assertIn(f'dw_atlas="{r.atlas[0]}', mac)
 
 
 class TestManifest(unittest.TestCase):
