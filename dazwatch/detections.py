@@ -80,8 +80,11 @@ def install(splunk, rules):
     """Each rule runs every minute over the minute of events that arrived before the last one,
     so every event is looked at exactly once even if it reached Splunk late."""
     for r in rules:
+        # carry the rule's severity and technique into the result rows, so the notable event has them
+        annotate = (f' | eval dw_rule="{r.title}", dw_severity="{r.level}", '
+                    f'dw_atlas="{", ".join(r.atlas)}", dw_owasp="{", ".join(r.owasp)}", dw_agent="helpdesk-agent"')
         splunk.upsert(APP + "/saved/searches", r.name, **{
-            "search": "_index_earliest=-2m@m _index_latest=-1m@m " + r.spl,
+            "search": "_index_earliest=-2m@m _index_latest=-1m@m " + r.spl + annotate,
             "description": f"{r.description} [{', '.join(r.atlas + r.owasp)}]",
             "dispatch.earliest_time": "-24h", "dispatch.latest_time": "+5m",
             "is_scheduled": "1", "cron_schedule": "* * * * *", "disabled": "0",
@@ -94,10 +97,7 @@ def install(splunk, rules):
             # write a notable event the triage board reads, tagged with severity and technique.
             # "actions" must name the action, or "action.summary_index.*" is configured but never runs.
             "actions": "summary_index",
-            "action.summary_index": "1", "action.summary_index._name": NOTABLE,
-            "action.summary_index.dw_rule": r.title, "action.summary_index.dw_severity": r.level,
-            "action.summary_index.dw_atlas": ", ".join(r.atlas), "action.summary_index.dw_owasp": ", ".join(r.owasp),
-            "action.summary_index.dw_agent": "helpdesk-agent"})
+            "action.summary_index": "1", "action.summary_index._name": NOTABLE})
 
 
 def matches(splunk, rule, earliest="-24h"):

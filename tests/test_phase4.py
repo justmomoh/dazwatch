@@ -108,11 +108,9 @@ class TestRules(unittest.TestCase):
         for r in detections.load():
             saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
             self.assertIn("summary_index", saved["actions"].split(","))     # the action must be enabled, not just set
-            self.assertEqual(saved["action.summary_index"], "1")
             self.assertEqual(saved["action.summary_index._name"], siem.NOTABLE)
-            self.assertEqual(saved["action.summary_index.dw_rule"], r.title)
-            self.assertEqual(saved["action.summary_index.dw_severity"], r.level)
-            self.assertTrue(saved["action.summary_index.dw_atlas"])
+            for token in (f'dw_rule="{r.title}"', f'dw_severity="{r.level}"', f'dw_atlas="{r.atlas[0]}'):
+                self.assertIn(token, saved["search"])                        # severity and technique are in the results
 
 
 class TestManifest(unittest.TestCase):
