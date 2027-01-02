@@ -62,6 +62,21 @@ python -m dazwatch.attack baseline         # the 10 ordinary tickets: counts fal
 
 ATLAS and OWASP ids are in each rule's `tags`. Those namespaces aren't among Sigma's built-in ones, so `sigma check` lists them as unknown; the rules are otherwise valid.
 
+## Phase 4b: the SOC layer
+
+A triage board over the five detections, so alerts are worked the way a SOC works them.
+
+- **Notable events.** Every alert writes one event to the `dazwatch_notable` index, tagged with its severity and MITRE ATLAS technique. Any detection added later shows up on the board without touching it.
+- **Triage board** ([dazwatch_triage.xml](deploy/splunk/dazwatch_triage.xml)): open alerts, a breakdown by technique and status, and a table of every alert with a click-through to its full trace.
+- **Status** lives in a Splunk KV store, keyed by the alert's trace id, so it survives across sessions. Set it from the VM:
+  ```bash
+  python -m dazwatch.siem triage <trace_id> investigating "looks real"
+  python -m dazwatch.siem triage <trace_id> contained
+  ```
+  Statuses: new, investigating, contained, closed, false_positive.
+
+Open it at `http://127.0.0.1:8000/en-US/app/search/dazwatch_triage` over the same SSH tunnel as the activity board.
+
 ## Phase 3: telemetry and Splunk
 
 One ticket is one OpenTelemetry trace: every prompt, model reply, tool call and result, and the id of the token each call used.

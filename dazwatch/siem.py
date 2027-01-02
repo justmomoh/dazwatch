@@ -29,7 +29,12 @@ from dazwatch.telemetry import EventLog, now_iso
 
 SPLUNK_ENV = ROOT / "deploy" / "splunk.env"
 DASHBOARD = ROOT / "deploy" / "splunk" / "dazwatch_activity.xml"
+TRIAGE_DASHBOARD = ROOT / "deploy" / "splunk" / "dazwatch_triage.xml"
 INDEX = "dazwatch"
+NOTABLE = "dazwatch_notable"          # one event per fired alert, for the triage board
+TRIAGE = "dazwatch_triage"            # KV store: an analyst's status per alert, keyed by trace_id
+TRIAGE_LOOKUP = "dazwatch_triage_lookup"
+STATUSES = ("new", "investigating", "contained", "closed", "false_positive")
 SOURCETYPES = ("dazwatch:trace", "dazwatch:agent", "dazwatch:tools", "dazwatch:keycloak")
 
 
@@ -76,12 +81,25 @@ class Splunk:
         except (OSError, ValueError) as e:
             raise SiemError(f"Can't reach Splunk at {self.url}: {e}") from None
 
-    def upsert(self, collection, name, **settings_):
+    def kv_batch_save(self, collection, docs):
+        """Insert or replace KV store records by their _key."""
+        url = self.url + f"/servicesNS/nobody/search/storage/collections/data/{collection}/batch_save"
+        req = urllib.request.Request(url, method="POST", data=json.dumps(docs).encode(),
+                                     headers={"Authorization": self.auth, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=self.tls) as r:
+                return json.loads(r.read() or "[]")
+        except urllib.error.HTTPError as e:
+            raise SiemError(f"Splunk KV save {collection}: {e.code} {e.read()[:300]!r}") from None
+        except (OSError, ValueError) as e:
+            raise SiemError(f"Can't reach Splunk at {self.url}: {e}") from None
+
+    def upsert(self, endpoint, name, **settings_):
         """Update a named object, or create it if it isn't there."""
-        path = f"{collection}/{urllib.parse.quote(name, safe='')}"
+        path = f"{endpoint}/{urllib.parse.quote(name, safe='')}"
         code, _ = self("GET", path, ok=(404,))
         if code == 404:
-            self("POST", collection, name=name, **settings_)
+            self("POST", endpoint, name=name, **settings_)
         elif settings_:
             self("POST", path, **settings_)
 
@@ -108,8 +126,27 @@ def setup(cfg, splunk=None):
     splunk.upsert(app + "/data/indexes", INDEX)
     for st in SOURCETYPES:
         splunk.upsert(app + "/configs/conf-props", st, KV_MODE="json", TRUNCATE="0")
-    splunk.upsert(app + "/data/ui/views", DASHBOARD.stem, **{"eai:data": DASHBOARD.read_text()})
-    print(f"Splunk is ready: index {INDEX}, {len(SOURCETYPES)} source types, dashboard {DASHBOARD.stem}")
+    splunk.upsert(app + "/data/indexes", NOTABLE)
+    # KV store collection + lookup: the analyst's triage status per alert
+    splunk.upsert(app + "/storage/collections/config", TRIAGE,
+                  **{"field.trace_id": "string", "field.status": "string",
+                     "field.note": "string", "field.analyst": "string", "field.updated": "string"})
+    splunk.upsert(app + "/data/transforms/lookups", TRIAGE_LOOKUP, external_type="kvstore",
+                  collection=TRIAGE, fields_list="_key,trace_id,status,note,analyst,updated")
+    for dash in (DASHBOARD, TRIAGE_DASHBOARD):
+        splunk.upsert(app + "/data/ui/views", dash.stem, **{"eai:data": dash.read_text()})
+    print(f"Splunk is ready: indexes {INDEX} + {NOTABLE}, {len(SOURCETYPES)} source types, "
+          f"dashboards {DASHBOARD.stem} + {TRIAGE_DASHBOARD.stem}")
+
+
+def triage(cfg, trace_id, status, note="", splunk=None):
+    """Set the triage status for one alert (by its trace id) in the KV store the board reads."""
+    if status not in STATUSES:
+        raise SiemError(f"status must be one of: {', '.join(STATUSES)}")
+    splunk = splunk or Splunk(cfg.splunk_url)
+    splunk.kv_batch_save(TRIAGE, [{"_key": trace_id, "trace_id": trace_id, "status": status,
+                                   "note": note, "analyst": "admin", "updated": now_iso()}])
+    print(f"{trace_id}  ->  {status}" + (f"  ({note})" if note else ""))
 
 
 def _attrs(span):
@@ -222,6 +259,10 @@ def main(argv=None):
     sub.add_parser("setup")
     sub.add_parser("check")
     sub.add_parser("trace").add_argument("trace_id")
+    t = sub.add_parser("triage", help="set an alert's status for the triage board")
+    t.add_argument("trace_id")
+    t.add_argument("status", choices=STATUSES)
+    t.add_argument("note", nargs="?", default="")
     a = p.parse_args(argv)
     cfg = settings()
     try:
@@ -229,6 +270,8 @@ def main(argv=None):
             setup(cfg)
         elif a.cmd == "check":
             sys.exit(0 if check(cfg) else 1)
+        elif a.cmd == "triage":
+            triage(cfg, a.trace_id, a.status, a.note)
         else:
             spans = [e for st, e in get_trace(Splunk(cfg.splunk_url), a.trace_id) if st == "dazwatch:trace"]
             show_tree(spans) if spans else sys.exit("No such trace in the last 24 hours")

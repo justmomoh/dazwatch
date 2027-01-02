@@ -1,0 +1,91 @@
+<form version="1.1" theme="dark">
+  <label>Dazwatch: alert triage</label>
+  <description>Every alert the detections raised, with its severity, MITRE ATLAS technique, status and a link to the full trace. Set status from the VM: python -m dazwatch.siem triage &lt;trace_id&gt; &lt;status&gt;</description>
+  <fieldset submitButton="false">
+    <input type="time" token="when">
+      <label>Time range</label>
+      <default><earliest>-24h@h</earliest><latest>now</latest></default>
+    </input>
+    <input type="dropdown" token="status_filter">
+      <label>Status</label>
+      <choice value="*">Any</choice>
+      <choice value="new">New</choice>
+      <choice value="investigating">Investigating</choice>
+      <choice value="contained">Contained</choice>
+      <choice value="closed">Closed</choice>
+      <choice value="false_positive">False positive</choice>
+      <default>*</default>
+    </input>
+  </fieldset>
+  <search id="base">
+    <query>index=dazwatch_notable | dedup _time trace_id dw_rule | lookup dazwatch_triage_lookup trace_id OUTPUT status note analyst | eval status=if(isnull(status),"new",status) | search status="$status_filter$"</query>
+    <earliest>$when.earliest$</earliest>
+    <latest>$when.latest$</latest>
+  </search>
+  <row>
+    <panel>
+      <single>
+        <title>Open alerts (new or investigating)</title>
+        <search base="base"><query>search status IN ("new","investigating") | stats dc(trace_id) as open</query></search>
+        <option name="colorBy">value</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Alerts in range</title>
+        <search base="base"><query>stats count</query></search>
+      </single>
+    </panel>
+    <panel>
+      <chart>
+        <title>By MITRE ATLAS technique</title>
+        <search base="base"><query>stats count by dw_atlas | sort - count</query></search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+    <panel>
+      <chart>
+        <title>By status</title>
+        <search base="base"><query>stats count by status</query></search>
+        <option name="charting.chart">pie</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <table>
+        <title>Alerts (click a row to see its trace)</title>
+        <search base="base"><query>sort - _time | table _time dw_severity dw_rule dw_atlas dw_agent status note trace_id</query></search>
+        <option name="count">50</option>
+        <option name="drilldown">row</option>
+        <format type="color" field="dw_severity">
+          <colorPalette type="map">{"critical":#dc4e41,"high":#f8be34,"medium":#6db7c6}</colorPalette>
+        </format>
+        <format type="color" field="status">
+          <colorPalette type="map">{"new":#dc4e41,"investigating":#f8be34,"contained":#6db7c6,"closed":#53a051,"false_positive":#708794}</colorPalette>
+        </format>
+        <drilldown>
+          <set token="trace">$row.trace_id$</set>
+          <set token="trace_rule">$row.dw_rule$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$trace$">
+    <panel>
+      <table>
+        <title>Trace for $trace_rule$ — $trace$</title>
+        <search>
+          <query>index=dazwatch sourcetype="dazwatch:trace" trace_id="$trace$" | eval ms=round((end_time-start_time)/1000000,1) | rename "attributes.dazwatch.token_id" as token_id "attributes.gen_ai.tool.call.arguments" as arguments "attributes.gen_ai.input.messages" as prompt "attributes.gen_ai.output.messages" as reply "attributes.gen_ai.tool.call.result" as result | sort 0 start_time | table _time source name ms prompt reply arguments result token_id</query>
+          <earliest>$when.earliest$</earliest>
+          <latest>$when.latest$</latest>
+        </search>
+        <option name="count">50</option>
+        <option name="wrap">true</option>
+      </table>
+    </panel>
+  </row>
+</form>

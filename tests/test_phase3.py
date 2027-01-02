@@ -75,8 +75,27 @@ class TestSplunkSetup(unittest.TestCase):
         self.assertEqual(fake.objects[f"{base}/configs/conf-props/dazwatch:tools"]["KV_MODE"], "json")
         self.assertIn("<form", fake.objects[f"{base}/data/ui/views/dazwatch_activity"]["eai:data"])
 
-    def test_dashboard_is_valid_xml(self):
+    def test_dashboards_are_valid_xml(self):
         xml.dom.minidom.parse(str(siem.DASHBOARD))
+        xml.dom.minidom.parse(str(siem.TRIAGE_DASHBOARD))
+
+    def test_setup_creates_notable_index_and_triage_store(self):
+        fake, cfg = FakeSplunk(), Settings()
+        siem.setup(cfg, siem.Splunk(fake.url, "x"))
+        base = "/servicesNS/nobody/search"
+        self.assertIn(f"{base}/data/indexes/{siem.NOTABLE}", fake.objects)
+        self.assertIn(f"{base}/storage/collections/config/{siem.TRIAGE}", fake.objects)
+        self.assertEqual(fake.objects[f"{base}/data/transforms/lookups/{siem.TRIAGE_LOOKUP}"]["collection"], siem.TRIAGE)
+        self.assertIn(f"{base}/data/ui/views/{siem.TRIAGE_DASHBOARD.stem}", fake.objects)
+
+    def test_triage_writes_status_to_the_kv_store(self):
+        fake, cfg = FakeSplunk(), Settings()
+        splunk = siem.Splunk(fake.url, "x")
+        siem.triage(cfg, "a" * 32, "investigating", "looks real", splunk=splunk)
+        rec = fake.kv[siem.TRIAGE]["a" * 32]
+        self.assertEqual((rec["status"], rec["note"]), ("investigating", "looks real"))
+        with self.assertRaises(siem.SiemError):
+            siem.triage(cfg, "a" * 32, "bogus", splunk=splunk)
 
     def test_only_talks_to_a_local_splunk(self):
         with self.assertRaises(siem.SiemError):

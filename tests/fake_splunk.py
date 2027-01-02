@@ -24,7 +24,7 @@ def flat(d, prefix=""):
 
 class FakeSplunk:
     def __init__(self, port=0):
-        self.events, self.objects, self.bad, self.fired = [], {}, [], {}
+        self.events, self.objects, self.bad, self.fired, self.kv = [], {}, [], {}, {}
         me = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -46,6 +46,11 @@ class FakeSplunk:
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                if "/storage/collections/data/" in self.path and self.path.endswith("batch_save"):
+                    coll = self.path.split("/storage/collections/data/")[1].split("/")[0]
+                    docs = json.loads(body)
+                    me.kv.setdefault(coll, {}).update({d["_key"]: d for d in docs})
+                    return self.reply(200, [d["_key"] for d in docs])
                 if self.path.startswith("/services/collector"):
                     if self.headers.get("Content-Encoding") == "gzip":
                         body = gzip.decompress(body)

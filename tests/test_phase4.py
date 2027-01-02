@@ -100,6 +100,19 @@ class TestRules(unittest.TestCase):
             self.assertEqual((saved["alert.suppress.fields"], saved["alert.digest_mode"]), ("trace_id", "0"))
             self.assertIn(r.spl, saved["search"])
 
+    def test_install_writes_an_annotated_notable_event(self):
+        from dazwatch import siem
+        from dazwatch.siem import Splunk
+        fake = FakeSplunk()
+        detections.install(Splunk(fake.url, "x"), detections.load())
+        for r in detections.load():
+            saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
+            self.assertEqual(saved["action.summary_index"], "1")
+            self.assertEqual(saved["action.summary_index._name"], siem.NOTABLE)
+            self.assertEqual(saved["action.summary_index.dw_rule"], r.title)
+            self.assertEqual(saved["action.summary_index.dw_severity"], r.level)
+            self.assertTrue(saved["action.summary_index.dw_atlas"])
+
 
 class TestManifest(unittest.TestCase):
     def test_fingerprint_changes_with_name_or_description(self):

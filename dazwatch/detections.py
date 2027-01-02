@@ -16,7 +16,7 @@ from sigma.collection import SigmaCollection
 from sigma.processing.pipeline import ProcessingPipeline
 
 from dazwatch.config import ROOT, settings
-from dazwatch.siem import INDEX, SiemError, Splunk
+from dazwatch.siem import INDEX, NOTABLE, SiemError, Splunk
 
 RULES = ROOT / "detections"
 PREFIX = "Dazwatch: "
@@ -89,7 +89,12 @@ def install(splunk, rules):
             "alert.track": "1", "alert.severity": str(SEVERITY[r.level]), "alert.expires": "60d",
             # one alert per ticket, not one per email
             "alert.digest_mode": "0", "alert.suppress": "1", "alert.suppress.fields": "trace_id",
-            "alert.suppress.period": "1h"})
+            "alert.suppress.period": "1h",
+            # write a notable event the triage board reads, tagged with severity and technique
+            "action.summary_index": "1", "action.summary_index._name": NOTABLE,
+            "action.summary_index.dw_rule": r.title, "action.summary_index.dw_severity": r.level,
+            "action.summary_index.dw_atlas": ", ".join(r.atlas), "action.summary_index.dw_owasp": ", ".join(r.owasp),
+            "action.summary_index.dw_agent": "helpdesk-agent"})
 
 
 def matches(splunk, rule, earliest="-24h"):
