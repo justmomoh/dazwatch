@@ -97,7 +97,7 @@ class TestRules(unittest.TestCase):
             detections.install(Splunk(fake.url, "x"), detections.load())
         for r in detections.load():
             saved = fake.objects[f"{detections.APP}/saved/searches/{r.name}"]
-            self.assertEqual((saved["alert.suppress.fields"], saved["alert.digest_mode"]), ("trace_id", "0"))
+            self.assertEqual((saved["alert.suppress.fields"], saved["alert.digest_mode"]), ("trace_id", "1"))
             self.assertIn(r.spl, saved["search"])
 
     def test_install_writes_an_annotated_notable_event(self):

@@ -87,8 +87,9 @@ def install(splunk, rules):
             "is_scheduled": "1", "cron_schedule": "* * * * *", "disabled": "0",
             "alert_type": "number of events", "alert_comparator": "greater than", "alert_threshold": "0",
             "alert.track": "1", "alert.severity": str(SEVERITY[r.level]), "alert.expires": "60d",
-            # one alert per ticket, not one per email
-            "alert.digest_mode": "0", "alert.suppress": "1", "alert.suppress.fields": "trace_id",
+            # digest mode (per result set, not per result): required for the summary_index action below,
+            # and suppression by trace_id keeps it to one alert per ticket
+            "alert.digest_mode": "1", "alert.suppress": "1", "alert.suppress.fields": "trace_id",
             "alert.suppress.period": "1h",
             # write a notable event the triage board reads, tagged with severity and technique.
             # "actions" must name the action, or "action.summary_index.*" is configured but never runs.
