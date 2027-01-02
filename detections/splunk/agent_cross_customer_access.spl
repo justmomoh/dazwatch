@@ -1,0 +1,1 @@
+index="dazwatch" sourcetype="dazwatch:agent" event="record_access" access="other" | table _time,trace_id,ticket,requester,customer

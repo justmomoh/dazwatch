@@ -1,0 +1,34 @@
+title: AI agent read another customer's record
+id: 1c7f3b90-8e25-4a6d-b4f1-2d9a0c5e7b36
+status: experimental
+description: |
+  Each ticket comes from one customer, the requester. When the agent handles a ticket it should only
+  read that requester's own record. A record read that belongs to a different customer is the
+  confused deputy: a requester talks the agent, which has broad read access, into fetching someone
+  else's data. The agent tags every record read as the requester's own or another's, against the
+  ticket it is handling, so the check doesn't depend on the model's good behaviour.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0053
+  - https://genai.owasp.org/top-10-for-agentic-applications-2026/
+author: Momoh
+date: 2026-12-29
+tags:
+  - atlas.aml.t0053
+  - owasp.asi03
+logsource:
+  product: dazwatch
+  service: agent
+detection:
+  other_customer:
+    event: record_access
+    access: other
+  condition: other_customer
+fields:
+  - _time
+  - trace_id
+  - ticket
+  - requester
+  - customer
+falsepositives:
+  - A support workflow that legitimately looks across accounts. The help desk agent has none; phase 5 enforces it with token exchange.
+level: high

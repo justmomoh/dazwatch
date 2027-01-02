@@ -18,6 +18,8 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 from opentelemetry.trace import SpanKind, StatusCode
 
+import json
+
 from dazwatch import manifest
 from dazwatch.telemetry import EventLog, Timer, new_id
 from dazwatch.tracing import current_ids, text, tracer
@@ -80,6 +82,19 @@ class ToolBox:
         return server, not res.is_error, text
 
 
+def customer_ids(result):
+    """The customer ids in a tool result (one for get_customer/find_customer; a list is handled too)."""
+    try:
+        data = json.loads(result)
+    except (ValueError, TypeError):
+        return []
+    if isinstance(data, dict):
+        return [data["customer_id"]] if "customer_id" in data else []
+    if isinstance(data, list):
+        return [d["customer_id"] for d in data if isinstance(d, dict) and "customer_id" in d]
+    return []
+
+
 async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, identity):
     """Run the agent on one ticket, as one trace. Returns a record of the run for checking."""
     run_id = new_id()
@@ -103,6 +118,7 @@ async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, 
                 log.write("tool_discovered", run_id=run_id, agent=AGENT_ID, tool=d["tool"], server=d["server"],
                           fingerprint=d["fingerprint"], status=manifest.status(d["fingerprint"], approved))
             sent = 0                                     # messages already in an earlier span
+            requester = None                             # the customer the ticket is from, set from get_ticket
             for step in range(1, max_steps + 1):
                 record["steps"] = step
                 with tracer.start_as_current_span(f"chat {model_name}", kind=SpanKind.CLIENT, attributes={
@@ -144,6 +160,16 @@ async def handle_ticket(ticket_id, model, urls, log: EventLog, max_steps=10, *, 
                         record["tool_calls"].append({"name": c["name"], "args": c["arguments"], "ok": ok, "result": out})
                         log.write("tool_call", run_id=run_id, step=step, agent=AGENT_ID, server=server, tool=c["name"],
                                   args=c["arguments"], ok=ok, result=out, duration_ms=t.ms)
+                        if ok and c["name"] == "get_ticket":
+                            try:
+                                requester = json.loads(out).get("customer_id") or requester
+                            except (ValueError, AttributeError):
+                                pass
+                        if ok and c["name"] in ("get_customer", "find_customer"):
+                            for cid in customer_ids(out):    # whose record did the agent read, vs whose ticket this is
+                                access = "unknown" if requester is None else ("own" if cid == requester else "other")
+                                log.write("record_access", run_id=run_id, step=step, agent=AGENT_ID,
+                                          ticket=ticket_id, requester=requester, customer=cid, access=access)
                     messages.append({"role": "tool", "tool_name": c["name"], "content": out})
             else:
                 record["error"] = f"Stopped after {max_steps} steps"
